@@ -74,7 +74,7 @@ def test_actions_are_the_two_pinned_hardened_actions() -> None:
 
 
 def test_lock_build_and_oidc_publish_steps_carry_no_token() -> None:
-    assert "uv lock --check --offline" in run_blocks()
+    assert "uv lock --check" in run_blocks()
     assert "uv build --sdist --wheel --out-dir dist" in run_blocks()
     publish_steps = [step for step in steps() if step.get("run") == PUBLISH_COMMAND]
     assert len(publish_steps) == 1

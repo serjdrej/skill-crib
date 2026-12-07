@@ -28,7 +28,7 @@ jobs:
           python-version: "3.13"
           enable-cache: false
       - name: Check the lockfile
-        run: uv lock --check --offline
+        run: uv lock --check
       - name: Check version consistency
         run: uv run --no-project python -c 'import ast,os,pathlib,sys,tomllib; v=tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]; tree=ast.parse(pathlib.Path("src/skill_crib/__init__.py").read_text(encoding="utf-8")); xs=[n.value.value for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="__version__" for t in n.targets) and isinstance(n.value,ast.Constant)]; tag=os.environ.get("GITHUB_REF_NAME",""); event=os.environ.get("GITHUB_EVENT_NAME",""); ok=len(xs)==1 and xs[0]==v and (event!="release" or tag=="v"+v); sys.exit(0 if ok else f"version mismatch project.version={v}, __version__={xs}, event={event}, tag={tag}")'
       - name: Build distributions

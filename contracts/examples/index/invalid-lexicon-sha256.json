@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "library_key": "skills-9f0fc3e539d7f065",
+  "built_at": "2026-11-23T00:00:00Z",
+  "tool_version": "0.0.0",
+  "lexicons": [{"language": "ru", "sha256": "abcd"}],
+  "skills": {}
+}

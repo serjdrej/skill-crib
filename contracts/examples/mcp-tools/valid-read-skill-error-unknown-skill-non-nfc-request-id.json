@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill",
+  "arguments": {
+    "skill_id": "skills/upstream/cafe\u0301"
+  },
+  "error": {
+    "code": "unknown_skill",
+    "message": "No skill has that id."
+  }
+}

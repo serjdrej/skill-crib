@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "tool_version": "0.1.0",
+  "created_at": "2026-09-17T12:34:56Z",
+  "contains": [
+    "locks",
+    "aliases",
+    "lexicons"
+  ],
+  "libraries": [
+    {
+      "key": "alpha",
+      "original_path": "/srv/skills/alpha",
+      "artefacts": [
+        {
+          "name": "lock",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "name": "aliases",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ]
+    },
+    {
+      "key": "beta",
+      "original_path": "D:/skills/beta",
+      "artefacts": [
+        {
+          "name": "lock",
+          "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ]
+    }
+  ],
+  "lexicons": []
+}

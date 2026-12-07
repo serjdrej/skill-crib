@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6IDIwMjYtMTAtMTkKZGVzY3JpcHRpb246IGQKLS0tCkJvZHkK",
+  "reason": "front-matter.name-not-string",
+  "message": "YAML read the value of name as a date; put it in quotes to make it text"
+}

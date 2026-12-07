@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill_resource",
+  "arguments": {
+    "skill_id": "skills/upstream/example-skill",
+    "relative_path": "a.md",
+    "mode": "full",
+    "section": "X"
+  },
+  "error": {
+    "code": "outline_with_section",
+    "message": "explanation"
+  }
+}

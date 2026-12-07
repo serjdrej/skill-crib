@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCmp1c3QgdGV4dAotLS0KQm9keQo=",
+  "reason": "skill-md.not-a-mapping",
+  "message": "YAML read the front matter as text, not as a mapping of keys to values"
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/library-lock.schema.json",
+  "title": "skill-crib library lock holder metadata",
+  "description": "Diagnostic metadata in library.lock. The OS lock alone determines whether a process holds it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "command", "acquired_at"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "command": {
+      "enum": ["build", "index", "doctor"],
+      "description": "A fixed command label without arguments, a username, a hostname or paths."
+    },
+    "acquired_at": { "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/utc_timestamp" },
+    "pid": { "type": "integer", "minimum": 1 }
+  }
+}

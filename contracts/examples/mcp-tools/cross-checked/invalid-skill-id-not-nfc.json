@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "tool": "search_skills",
+  "arguments": {
+    "query": "cafe",
+    "limit": 5
+  },
+  "result": {
+    "skills": [
+      {
+        "id": "skills/upstream/cafe\u0301",
+        "name": "cafe",
+        "description": "A skill.",
+        "skill_bytes": 10
+      }
+    ],
+    "unavailable_skill_ids": []
+  }
+}

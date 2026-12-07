@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/front-matter.schema.json",
+  "title": "skill-crib SKILL.md front matter",
+  "description": "The parsed front matter of a SKILL.md: the mapping between the opening and closing '---' lines, as a JSON object. It is the only part of the library contract a schema can hold; encoding, size, delimiters, identifier derivation and collisions are stated in docs/contracts.md under 'The library'. This is the one deliberately open object in the contracts: additionalProperties is true because upstream skills carry their own keys (license, allowed-tools, metadata and others) and refusing them would refuse real skills. Only name and description are the library's concern; every other key is ignored, not validated. schema_version does not appear here: this schema describes a file the tool does not write, so a schema_version key in someone's front matter would be theirs, not ours, and is just another unknown key. Visible-text decision: name and description must each contain at least one visible character, not merely one that is not whitespace, because a name made only of invisible characters (U+200B, U+FEFF, U+180E) is as good as no name. A character is not visible when it is whitespace in either regex dialect (the union of ECMA-262 and Python \\s, which includes U+FEFF, U+0085 and U+001C-U+001F), a control character (Unicode general category Cc) or a format character (category Cf). The set is written out as explicit ranges, generated from Python's unicodedata at Unicode 15.1.0, because \\s differs between the dialects and Python's re has no \\p{Cc} or \\p{Cf}. Limit: the class covers the Basic Multilingual Plane only, because one regex class cannot be read the same way by both dialects beyond it (without the u flag ECMA-262 sees an astral character as two surrogates), so this schema accepts a value made only of format characters outside the BMP, such as the tag characters U+E0001-U+E007F. Code checks the full categories across all planes (Task 9's rules module, using unicodedata), so to code such a value is blank; where the two differ, code is the stricter and governs.",
+  "type": "object",
+  "additionalProperties": true,
+  "$defs": {
+    "visible_string": {
+      "type": "string",
+      "pattern": "[^\\u0000-\\u0020\\u007F-\\u00A0\\u00AD\\u0600-\\u0605\\u061C\\u06DD\\u070F\\u0890-\\u0891\\u08E2\\u1680\\u180E\\u2000-\\u200F\\u2028-\\u202F\\u205F-\\u2064\\u2066-\\u206F\\u3000\\uFEFF\\uFFF9-\\uFFFB]",
+      "description": "A string with at least one visible character: one that is none of whitespace in either dialect, a control character (Cc) or a format character (Cf). The class is generated from Python's unicodedata at Unicode 15.1.0 and covers the Basic Multilingual Plane only; code checks the full categories and is stricter; see the schema description. The pattern is unanchored, as JSON Schema patterns are, so it asks whether such a character exists anywhere; it also refuses the empty string, so no minLength is needed."
+    }
+  },
+  "required": ["name", "description"],
+  "properties": {
+    "name": {
+      "$ref": "#/$defs/visible_string"
+    },
+    "description": {
+      "$ref": "#/$defs/visible_string"
+    }
+  }
+}

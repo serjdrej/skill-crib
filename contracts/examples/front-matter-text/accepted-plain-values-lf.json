@@ -1,0 +1,6 @@
+{
+  "text_base64": "LS0tCm5hbWU6IHBkZi10b29scwpkZXNjcmlwdGlvbjogRXh0cmFjdCB0ZXh0IGZyb20gUERGIGZpbGVzCi0tLQpVc2UgdGhlIHRvb2wuCg==",
+  "name": "pdf-tools",
+  "description": "Extract text from PDF files",
+  "body_offset": 65
+}

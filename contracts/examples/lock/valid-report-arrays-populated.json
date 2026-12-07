@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "example",
+      "url": "https://example.test/skills.git",
+      "source_path": "skills",
+      "destination": "upstream/example",
+      "tool_version": "0.1.0",
+      "copy_policy_revision": "copy-policy-v1",
+      "provenance": "imported",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resolved_from": "main",
+      "imported_at": "2026-09-17T12:34:56Z",
+      "review": {
+        "manifest_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "approval": "approved"
+      },
+      "imported_skill_count": 1,
+      "owned_paths": [
+        {
+          "path": "example/SKILL.md",
+          "mode": "100644",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "origin": "imported"
+        }
+      ],
+      "excluded_skills": [
+        "skills/draft"
+      ],
+      "dangling_references": [
+        {
+          "skill": "skills/example",
+          "file": "skills/example/SKILL.md",
+          "reference": "scripts/run.py"
+        }
+      ],
+      "omitted_paths": [
+        {
+          "path": "skills/example/scripts/run.py",
+          "reason": "matched the script suffix check"
+        },
+        {
+          "path": "skills/example/link",
+          "reason": "a symlink is never imported"
+        }
+      ]
+    }
+  ]
+}

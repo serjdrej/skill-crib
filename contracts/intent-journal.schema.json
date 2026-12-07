@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/intent-journal.schema.json",
+  "title": "skill-crib per-source intent journal",
+  "description": "A UTF-8 JSON record of at most 16 MiB. The reader and writer enforce the limit on serialized bytes. The cross-rules in src/skill_crib/rules.py check relationships between fields and paths.",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "path": {
+      "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/library_destination",
+      "description": "A regular file path relative to the operation's destination, or to source_destination for relocate. A relocation uses the same relative path on both sides."
+    },
+    "mode": {
+      "$ref": "https://skill-crib.dev/contracts/review-manifest.schema.json#/$defs/mode",
+      "not": { "enum": ["120000", "160000"] }
+    },
+    "file_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "sha256"],
+      "properties": {
+        "mode": { "$ref": "#/$defs/mode" },
+        "sha256": { "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256" }
+      }
+    },
+    "file_state_or_absent": {
+      "oneOf": [
+        { "$ref": "#/$defs/file_state" },
+        { "type": "null" }
+      ]
+    },
+    "planned_write": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "action", "expected_before", "expected_after"],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "action": { "enum": ["create", "replace", "delete", "move"] },
+        "expected_before": { "$ref": "#/$defs/file_state_or_absent" },
+        "expected_after": { "$ref": "#/$defs/file_state_or_absent" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "action": { "const": "create" } } },
+          "then": { "properties": { "expected_before": { "type": "null" }, "expected_after": { "type": "object" } } }
+        },
+        {
+          "if": { "properties": { "action": { "const": "delete" } } },
+          "then": { "properties": { "expected_before": { "type": "object" }, "expected_after": { "type": "null" } } }
+        },
+        {
+          "if": { "properties": { "action": { "enum": ["replace", "move"] } } },
+          "then": { "properties": { "expected_before": { "type": "object" }, "expected_after": { "type": "object" } } }
+        }
+      ]
+    },
+    "before_image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "mode", "sha256"],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "mode": { "$ref": "#/$defs/mode" },
+        "sha256": { "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256" }
+      }
+    },
+    "path_list": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/path" }
+    },
+    "lock_entry_digest": {
+      "oneOf": [
+        { "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256" },
+        { "type": "null" }
+      ]
+    }
+  },
+  "required": [
+    "schema_version", "operation", "operation_id", "source", "destination",
+    "manifest_id", "previous_lock_entry_sha256", "expected_lock_entry_sha256", "phase",
+    "planned_writes", "created_directories", "before_images"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "operation": { "enum": ["build", "relocate", "remove"] },
+    "discard": {
+      "type": "boolean",
+      "description": "Whether --discard was requested. Required for build and remove, forbidden for relocate."
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}(?![\\s\\S])",
+      "description": "A version 4 UUID as 32 lowercase hexadecimal digits without hyphens."
+    },
+    "source": { "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/source_identifier" },
+    "destination": { "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/library_destination" },
+    "source_destination": {
+      "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/library_destination",
+      "description": "The old destination, required only for relocate."
+    },
+    "manifest_id": {
+      "oneOf": [
+        { "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256" },
+        { "type": "null" }
+      ],
+      "description": "The live manifest digest for build; null for relocate and remove."
+    },
+    "previous_lock_entry_sha256": {
+      "$ref": "#/$defs/lock_entry_digest",
+      "description": "SHA-256 of the canonical JSON of this source's prior ownership record, or null if the source had no record. Remove and relocate require a prior record."
+    },
+    "expected_lock_entry_sha256": {
+      "$ref": "#/$defs/lock_entry_digest",
+      "description": "SHA-256 of the canonical JSON of this source's expected ownership record. Null for remove and a digest for build or relocate. Must differ from previous_lock_entry_sha256."
+    },
+    "phase": { "enum": ["prepared", "writing", "published", "rolling_back", "completed"] },
+    "planned_writes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/planned_write" }
+    },
+    "created_directories": {
+      "$ref": "#/$defs/path_list",
+      "description": "Library-root-relative directories the operation plans to create, with parents before descendants. Each must be a strict ancestor of a file the plan creates, replaces or moves to the destination. Empty for remove or when no directories are needed."
+    },
+    "before_images": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/before_image" },
+      "description": "The original mode and the digest locating each saved file's bytes under src-<source>.before/. Every replaced or deleted path needs a matching record."
+    },
+    "recovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional rollback progress, only in rolling_back.",
+      "required": ["started_at", "restored_paths", "removed_paths"],
+      "properties": {
+        "started_at": { "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/utc_timestamp" },
+        "restored_paths": { "$ref": "#/$defs/path_list" },
+        "removed_paths": { "$ref": "#/$defs/path_list" }
+      }
+    }
+  }
+}

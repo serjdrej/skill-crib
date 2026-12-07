@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6IGEKZGVzY3JpcHRpb246IGIKbWV0YWRhdGE6ICE8QzovZXhhbXBsZS9wcml2YXRlPiB2YWx1ZQotLS0KQm9keQo=",
+  "reason": "skill-md.not-yaml",
+  "message": "the front matter holds a tag or value the safe loader does not construct (line 4, column 11)"
+}

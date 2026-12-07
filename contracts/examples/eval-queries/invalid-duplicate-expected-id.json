@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "queries": [
+    {"query": "brew coffee", "expected_skill_ids": ["examples/café", "examples/café"]}
+  ]
+}

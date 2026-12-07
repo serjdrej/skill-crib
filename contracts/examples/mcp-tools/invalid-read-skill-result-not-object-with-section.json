@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill",
+  "arguments": {
+    "skill_id": "skills/upstream/example-skill",
+    "section": "Usage"
+  },
+  "result": "x"
+}

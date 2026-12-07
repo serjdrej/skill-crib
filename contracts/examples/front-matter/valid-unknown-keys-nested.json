@@ -1,0 +1,25 @@
+{
+  "name": "pdf-tools",
+  "description": "Work with PDF files.",
+  "license": "MIT",
+  "allowed-tools": [
+    "Read",
+    "Bash"
+  ],
+  "schema_version": "theirs",
+  "metadata": {
+    "author": "someone",
+    "tags": [
+      "pdf",
+      "docs"
+    ],
+    "nested": {
+      "depth": [
+        1,
+        {
+          "x": null
+        }
+      ]
+    }
+  }
+}

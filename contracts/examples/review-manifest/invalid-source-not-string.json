@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "manifest_id": "c25a5b9ec1db564c8ee22fb76d070d4df21d7a1d8fd05c74a776083b97b5f190",
+  "source": 123,
+  "revision": "a1b2c3d4e5f6789012345678901234567890abcd",
+  "copy_policy_revision": "policy-v3",
+  "destination": "upstream/example-source",
+  "declaration": {
+    "url": "https://example.test/skills.git",
+    "ref": "main",
+    "source_path": "skills",
+    "exclude": [],
+    "dotted_source_path": false
+  },
+  "entries": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "mode": "100644",
+      "size": 20,
+      "sha256": "5b82b2e140c65165928393e64b9ec35500f242a68942d07d740c90bf78e72c16",
+      "matched": []
+    },
+    {
+      "path": "scripts/build.sh",
+      "mode": "100755",
+      "size": 26,
+      "sha256": "514cc5922829ec20d4d3d3d280a1b18d6b95ad14626f2f97e3a899fa08bb8bca",
+      "matched": [
+        "executable_bit",
+        "shebang"
+      ]
+    },
+    {
+      "path": "skills/example/SKILL.md",
+      "mode": "100644",
+      "size": 28,
+      "sha256": "bca64f3ff919ce2d4c0797c0911aadc1c31391413655e2bae8bc8702be71d800",
+      "matched": []
+    },
+    {
+      "path": "skills/example/link-to-readme",
+      "mode": "120000",
+      "size": 15,
+      "sha256": "4cc4e4c8a5120617ab0800cd8f722a9797f7a9c04d4a159fd42a4419f82c7c30",
+      "matched": []
+    },
+    {
+      "path": "vendor/lib",
+      "mode": "160000",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "matched": []
+    }
+  ],
+  "selection": {
+    "imported": [
+      "skills/example/SKILL.md"
+    ],
+    "omitted": [
+      {
+        "path": ".github/workflows/ci.yml",
+        "reason": "outside source_path"
+      },
+      {
+        "path": "scripts/build.sh",
+        "reason": "outside source_path"
+      },
+      {
+        "path": "skills/example/link-to-readme",
+        "reason": "symlink entries are never imported"
+      },
+      {
+        "path": "vendor/lib",
+        "reason": "gitlink entries are never imported"
+      }
+    ]
+  }
+}

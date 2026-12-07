@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/index.schema.json",
+  "title": "skill-crib search index",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "library_key", "built_at", "tool_version", "lexicons", "skills"],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "library_key": {
+      "$ref": "https://skill-crib.dev/contracts/export.schema.json#/$defs/library_record/properties/key",
+      "description": "Must equal the key of the library for which the index is loaded."
+    },
+    "built_at": {
+      "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/utc_timestamp"
+    },
+    "tool_version": {
+      "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/tool_version",
+      "description": "The version of skill-crib that built this index, including its built-in English lexicon."
+    },
+    "lexicons": {
+      "type": "array",
+      "description": "The active JSON language packs used to build the index. Language tags are unique under lower() (index.lexicon-language-duplicate). Compatibility is checked against the active packs as a set of (lowercased tag, SHA-256) pairs.",
+      "items": {
+        "$ref": "#/$defs/lexicon_record"
+      }
+    },
+    "aliases_sha256": {
+      "anyOf": [
+        {"$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256"},
+        {"type": "null"}
+      ],
+      "description": "SHA-256 of the exact aliases.json bytes used to build the index, or null if that file was absent. An omitted field leaves alias freshness untracked."
+    },
+    "skills": {
+      "type": "object",
+      "description": "Indexed skills, keyed by the same NFC skill IDs that search_skills returns.",
+      "propertyNames": {
+        "$ref": "https://skill-crib.dev/contracts/mcp-tools.schema.json#/$defs/skill_id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/skill_record"
+      }
+    }
+  },
+  "$defs": {
+    "lexicon_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["language", "sha256"],
+      "properties": {
+        "language": {
+          "$ref": "https://skill-crib.dev/contracts/language-pack.schema.json#/$defs/bcp47_language_tag"
+        },
+        "sha256": {
+          "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256",
+          "description": "SHA-256 of the language pack's exact file bytes."
+        }
+      }
+    },
+    "skill_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skill_md_sha256", "terms"],
+      "properties": {
+        "skill_md_sha256": {
+          "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256",
+          "description": "SHA-256 of the exact SKILL.md bytes used to build this entry."
+        },
+        "terms": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "description", "body", "aliases"],
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/term_frequencies"
+            },
+            "description": {
+              "$ref": "#/$defs/term_frequencies"
+            },
+            "body": {
+              "$ref": "#/$defs/term_frequencies",
+              "description": "Terms from the body of SKILL.md."
+            },
+            "aliases": {
+              "$ref": "#/$defs/term_frequencies",
+              "description": "Terms from the curated aliases for this skill as of the index build."
+            }
+          }
+        }
+      }
+    },
+    "term_frequencies": {
+      "type": "object",
+      "description": "Maps each term produced for this field by the search lexicon pipeline to its positive occurrence count. An empty object means the field produced no terms.",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1
+      }
+    }
+  }
+}

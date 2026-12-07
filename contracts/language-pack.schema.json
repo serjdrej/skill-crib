@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/language-pack.schema.json",
+  "title": "skill-crib language pack",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "bcp47_language_tag": {
+      "type": "string",
+      "description": "RFC 5646 §2.1's well-formed 'langtag' production: language (2-3 letters with up to three 3-letter extlang subtags, or 4 letters, or 5-8 letters), optional 4-letter script, optional 2-letter-or-3-digit region, zero or more variants, zero or more extensions, and an optional private-use tail. Matching is case-insensitive, as the RFC requires. A tag that is only a private-use sequence ('x-...') is refused without a separate rule: the grammar's 'language' primary subtag requires at least two characters, and a bare 'x' is one, so 'x-...' alone can never satisfy 'language' and fails the pattern below on its own. A tag from RFC 5646's 'grandfathered' registrations (such as 'i-klingon') is refused the same way for most entries in that list, because most of them are not well-formed langtags either; a handful of grandfathered tags (e.g. 'art-lojban', 'no-bok', 'zh-min-nan') are, however, structurally indistinguishable from a well-formed langtag using ordinary variant or extlang subtags, so those are named and excluded explicitly by the second rule below. A pack must name a real language; between the grammar and this named exception list, nothing else needs one.",
+      "allOf": [
+        {
+          "pattern": "^(?:[A-Za-z]{2,3}(?:-[A-Za-z]{3}){0,3}|[A-Za-z]{4}|[A-Za-z]{5,8})(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*(?:-[0-9A-WY-Za-wy-z](?:-[A-Za-z0-9]{2,8})+)*(?:-[Xx](?:-[A-Za-z0-9]{1,8})+)?(?![\\s\\S])",
+          "description": "The well-formed langtag production, case-insensitively."
+        },
+        {
+          "not": {
+            "type": "string",
+            "pattern": "^(?:[eE][nN]-[gG][bB]-[oO][eE][dD]|[iI]-[aA][mM][iI]|[iI]-[bB][nN][nN]|[iI]-[dD][eE][fF][aA][uU][lL][tT]|[iI]-[eE][nN][oO][cC][hH][iI][aA][nN]|[iI]-[hH][aA][kK]|[iI]-[kK][lL][iI][nN][gG][oO][nN]|[iI]-[lL][uU][xX]|[iI]-[mM][iI][nN][gG][oO]|[iI]-[nN][aA][vV][aA][jJ][oO]|[iI]-[pP][wW][nN]|[iI]-[tT][aA][oO]|[iI]-[tT][aA][yY]|[iI]-[tT][sS][uU]|[sS][gG][nN]-[bB][eE]-[fF][rR]|[sS][gG][nN]-[bB][eE]-[nN][lL]|[sS][gG][nN]-[cC][hH]-[dD][eE]|[aA][rR][tT]-[lL][oO][jJ][bB][aA][nN]|[cC][eE][lL]-[gG][aA][uU][lL][iI][sS][hH]|[nN][oO]-[bB][oO][kK]|[nN][oO]-[nN][yY][nN]|[zZ][hH]-[gG][uU][oO][yY][uU]|[zZ][hH]-[hH][aA][kK][kK][aA]|[zZ][hH]-[mM][iI][nN]-[nN][aA][nN]|[zZ][hH]-[mM][iI][nN]|[zZ][hH]-[xX][iI][aA][nN][gG])(?![\\s\\S])",
+            "description": "The 'type': 'string' here guards the pattern from a vacuous match: 'pattern' does not apply to a non-string instance and would otherwise trivially 'pass' against this not's target, wrongly failing the whole tag for e.g. a number, which the outer type: string already reports on its own."
+          },
+          "description": "RFC 5646's registered 'grandfathered' tags, named once. Most are already excluded by the pattern above; this rule catches the ones that are not (e.g. 'art-lojban', whose 'lojban' subtag is grammatically a valid variant)."
+        }
+      ]
+    }
+  },
+  "required": ["schema_version", "language", "script", "min_stem_length", "stopwords", "stems", "synonyms"],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "language": {
+      "$ref": "#/$defs/bcp47_language_tag",
+      "description": "The pack's language, a BCP 47 tag."
+    },
+    "script": {
+      "type": "string",
+      "pattern": "^[A-Z][a-z]{3}(?![\\s\\S])",
+      "description": "The ISO 15924 code of the script whose characters mark a term as belonging to this pack, e.g. 'Cyrl': four letters, first uppercase, rest lowercase. The code must be one of the Script property values of Unicode 15.1.0 (the four-letter codes PropertyValueAliases.txt lists under sc), or an ISO 15924 composite expanded by ISO's definitions: Jpan = Hani, Hira, Kana; Kore = Hang, Hani; Hans = Hani; Hant = Hani; Hanb = Hani, Bopo; Hrkt = Hira, Kana; Jamo = Hang. Common (Zyyy), Inherited (Zinh) and Unknown (Zzzz) are not scripts of any pack, and neither is any other ISO special code; a pack with such a code, or one unknown to Unicode 15.1.0, is refused by Task 9's code, which this schema cannot do (it cannot read the Unicode data)."
+    },
+    "min_stem_length": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Stripping a suffix never leaves a stem shorter than this."
+    },
+    "stopwords": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "stems": {
+      "type": "object",
+      "description": "Maps a suffix to its replacement, both stemmed on load. The pack is data only: nothing in it is executed, and nothing in it is a regular expression. The replacement may be the empty string.",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "synonyms": {
+      "type": "object",
+      "description": "Maps a native term to a nonempty array of English terms. Every synonyms key contains at least one character whose Unicode Script property (not Script_Extensions), in Unicode 15.1.0, belongs to the set the pack's script code stands for (see script); a character of Common, Inherited or Unknown never counts, so a key of digits and punctuation alone fails. Nothing is required of the values beyond what this schema already states. A schema cannot evaluate a script code, so this schema cannot state that rule; Task 9 enforces it, from Unicode data it carries.",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

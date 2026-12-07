@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "tool": "search_skills",
+  "arguments": {
+    "query": "example",
+    "limit": 5
+  }
+}

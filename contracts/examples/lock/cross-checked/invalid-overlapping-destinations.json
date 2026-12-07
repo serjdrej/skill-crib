@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "a",
+      "url": "https://example.test/a.git",
+      "source_path": ".",
+      "destination": "upstream/a",
+      "tool_version": "0.1.0",
+      "copy_policy_revision": "copy-policy-v1",
+      "provenance": "imported",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resolved_from": "main",
+      "imported_at": "2026-09-17T12:34:56Z",
+      "review": {
+        "manifest_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "approval": "approved"
+      },
+      "imported_skill_count": 0,
+      "owned_paths": [],
+      "excluded_skills": [],
+      "dangling_references": [],
+      "omitted_paths": []
+    },
+    {
+      "id": "ab",
+      "url": "https://example.test/ab.git",
+      "source_path": ".",
+      "destination": "upstream/a/b",
+      "tool_version": "0.1.0",
+      "copy_policy_revision": "copy-policy-v1",
+      "provenance": "imported",
+      "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "resolved_from": "main",
+      "imported_at": "2026-09-17T12:34:56Z",
+      "review": {
+        "manifest_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "approval": "approved"
+      },
+      "imported_skill_count": 0,
+      "owned_paths": [],
+      "excluded_skills": [],
+      "dangling_references": [],
+      "omitted_paths": []
+    }
+  ]
+}

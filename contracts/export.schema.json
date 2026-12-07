@@ -1,0 +1,331 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/export.schema.json",
+  "title": "skill-crib export archive manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "artefact_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "sha256"],
+      "properties": {
+        "name": {
+          "enum": ["lock", "aliases"]
+        },
+        "sha256": {
+          "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256",
+          "description": "The digest of that file's bytes. Location in the archive is fixed by convention: libraries/<key>/sources.lock.json for 'lock', libraries/<key>/aliases.json for 'aliases'."
+        }
+      }
+    },
+    "library_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "original_path", "artefacts"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}(?![\\s\\S])",
+          "description": "The tool's key for the library. See docs/contracts.md#the-state-root-and-library-key for the derivation and registry collision rule that close gap 14."
+        },
+        "original_path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The library's canonical absolute path on the machine that made the export, in that machine's own spelling. Informational only: the importer never writes to it or trusts it, and maps libraries by key with the user's confirmation. No grammar is given for it, deliberately: a grammar of absolute paths across POSIX, drive-letter, UNC, and long-path spellings would be a list one spelling short, and nothing depends on it here."
+        },
+        "artefacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/artefact_record"
+          },
+          "allOf": [
+            {
+              "contains": {
+                "type": "object",
+                "description": "Guards 'properties'/'required' below from vacuously matching a non-object artefacts-array item (already reported separately by artefact_record's own 'type').",
+                "properties": {
+                  "name": {
+                    "const": "lock"
+                  }
+                },
+                "required": ["name"]
+              },
+              "minContains": 0,
+              "maxContains": 1,
+              "description": "No duplicate 'lock' artefact. minContains: 0 is not an independent bound (a match count is always >= 0); it exists only to relax contains's default minContains: 1 so that maxContains: 1 means 'at most one', not 'exactly one'."
+            },
+            {
+              "contains": {
+                "type": "object",
+                "description": "Guards 'properties'/'required' below from vacuously matching a non-object artefacts-array item (already reported separately by artefact_record's own 'type').",
+                "properties": {
+                  "name": {
+                    "const": "aliases"
+                  }
+                },
+                "required": ["name"]
+              },
+              "minContains": 0,
+              "maxContains": 1,
+              "description": "No duplicate 'aliases' artefact. minContains: 0 is not an independent bound (a match count is always >= 0); it exists only to relax contains's default minContains: 1 so that maxContains: 1 means 'at most one', not 'exactly one'."
+            }
+          ]
+        }
+      }
+    },
+    "lexicon_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["language", "sha256"],
+      "properties": {
+        "language": {
+          "$ref": "https://skill-crib.dev/contracts/language-pack.schema.json#/$defs/bcp47_language_tag",
+          "description": "Located by convention at lexicons/<language>.json."
+        },
+        "sha256": {
+          "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256"
+        }
+      }
+    }
+  },
+  "required": ["schema_version", "tool_version", "created_at", "contains", "libraries", "lexicons"],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "tool_version": {
+      "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/tool_version",
+      "description": "The version of the tool that wrote the archive. It has the grammar of a tool version in the lock contract and is the tool's own version at the moment of the export; it says nothing about the tool version recorded in any source entry of an exported lock, which each name the tool that last wrote that entry."
+    },
+    "created_at": {
+      "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/utc_timestamp"
+    },
+    "contains": {
+      "type": "array",
+      "items": {
+        "enum": ["locks", "aliases", "lexicons"]
+      },
+      "uniqueItems": true,
+      "description": "What this archive carries, declared as a closed enumeration rather than prose, so an importer can refuse an archive claiming something it does not implement. The index is derived and cheap to rebuild, so it is never exported; library bytes are never exported, since the library is the user's directory, not the tool's."
+    },
+    "libraries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/library_record"
+      },
+      "description": "Library keys are unique across libraries. JSON Schema cannot compare array members against each other, so this schema cannot state that rule; Task 9 enforces it."
+    },
+    "lexicons": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/lexicon_record"
+      },
+      "description": "Lexicon languages are unique across lexicons, compared case-insensitively since BCP 47 tags are case-insensitive. JSON Schema cannot compare array members against each other, so this schema cannot state that rule; Task 9 enforces it."
+    }
+  },
+  "allOf": [
+    {
+      "description": "A library record may carry a 'lock' artefact only if contains has 'locks'.",
+      "if": {
+        "description": "required: ['contains'] stops this if from matching (so then never fires) when contains is entirely absent, which the top-level required already reports once on its own. The inner not tests 'contains lacks locks' by negating a plain contains match.",
+        "properties": {
+          "contains": {
+            "not": {
+              "contains": {
+                "const": "locks"
+              }
+            }
+          }
+        },
+        "required": ["contains"]
+      },
+      "then": {
+        "properties": {
+          "libraries": {
+            "items": {
+              "properties": {
+                "artefacts": {
+                  "not": {
+                    "contains": {
+                      "type": "object",
+                      "description": "Guards the match target: without this, a non-object artefacts-array item would vacuously satisfy 'properties'/'required' below and be wrongly counted as a lock/aliases match. The item's own non-object-ness is separately reported by artefact_record's own 'type', reached through the items $ref two levels up.",
+                      "properties": {
+                        "name": {
+                          "const": "lock"
+                        }
+                      },
+                      "required": ["name"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "A library record may carry an 'aliases' artefact only if contains has 'aliases'.",
+      "if": {
+        "description": "required: ['contains'] stops this if from matching (so then never fires) when contains is entirely absent, which the top-level required already reports once on its own. The inner not tests 'contains lacks aliases' by negating a plain contains match.",
+        "properties": {
+          "contains": {
+            "not": {
+              "contains": {
+                "const": "aliases"
+              }
+            }
+          }
+        },
+        "required": ["contains"]
+      },
+      "then": {
+        "properties": {
+          "libraries": {
+            "items": {
+              "properties": {
+                "artefacts": {
+                  "not": {
+                    "contains": {
+                      "type": "object",
+                      "description": "Guards the match target: without this, a non-object artefacts-array item would vacuously satisfy 'properties'/'required' below and be wrongly counted as a lock/aliases match. The item's own non-object-ness is separately reported by artefact_record's own 'type', reached through the items $ref two levels up.",
+                      "properties": {
+                        "name": {
+                          "const": "aliases"
+                        }
+                      },
+                      "required": ["name"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "If contains claims 'locks', at least one library carries a 'lock' artefact.",
+      "if": {
+        "description": "required: ['contains'] stops this if from matching when contains is entirely absent, which the top-level required already reports once on its own.",
+        "properties": {
+          "contains": {
+            "contains": {
+              "const": "locks"
+            }
+          }
+        },
+        "required": ["contains"]
+      },
+      "then": {
+        "properties": {
+          "libraries": {
+            "contains": {
+              "type": "object",
+              "description": "Guards 'properties'/'required' below from vacuously matching a non-object libraries-array item (already reported separately by library_record's own 'type').",
+              "properties": {
+                "artefacts": {
+                  "contains": {
+                    "type": "object",
+                    "description": "Guards 'properties'/'required' below from vacuously matching a non-object artefacts-array item (already reported separately by artefact_record's own 'type').",
+                    "properties": {
+                      "name": {
+                        "const": "lock"
+                      }
+                    },
+                    "required": ["name"]
+                  }
+                }
+              },
+              "required": ["artefacts"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "If contains claims 'aliases', at least one library carries an 'aliases' artefact.",
+      "if": {
+        "description": "required: ['contains'] stops this if from matching when contains is entirely absent, which the top-level required already reports once on its own.",
+        "properties": {
+          "contains": {
+            "contains": {
+              "const": "aliases"
+            }
+          }
+        },
+        "required": ["contains"]
+      },
+      "then": {
+        "properties": {
+          "libraries": {
+            "contains": {
+              "type": "object",
+              "description": "Guards 'properties'/'required' below from vacuously matching a non-object libraries-array item (already reported separately by library_record's own 'type').",
+              "properties": {
+                "artefacts": {
+                  "contains": {
+                    "type": "object",
+                    "description": "Guards 'properties'/'required' below from vacuously matching a non-object artefacts-array item (already reported separately by artefact_record's own 'type').",
+                    "properties": {
+                      "name": {
+                        "const": "aliases"
+                      }
+                    },
+                    "required": ["name"]
+                  }
+                }
+              },
+              "required": ["artefacts"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "lexicons may be nonempty only if contains has 'lexicons'.",
+      "if": {
+        "description": "required: ['contains'] stops this if from matching (so then never fires) when contains is entirely absent, which the top-level required already reports once on its own. The inner not tests 'contains lacks lexicons' by negating a plain contains match.",
+        "properties": {
+          "contains": {
+            "not": {
+              "contains": {
+                "const": "lexicons"
+              }
+            }
+          }
+        },
+        "required": ["contains"]
+      },
+      "then": {
+        "properties": {
+          "lexicons": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "description": "Conversely, if contains claims 'lexicons', lexicons is nonempty.",
+      "if": {
+        "description": "required: ['contains'] stops this if from matching when contains is entirely absent, which the top-level required already reports once on its own.",
+        "properties": {
+          "contains": {
+            "contains": {
+              "const": "lexicons"
+            }
+          }
+        },
+        "required": ["contains"]
+      },
+      "then": {
+        "properties": {
+          "lexicons": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

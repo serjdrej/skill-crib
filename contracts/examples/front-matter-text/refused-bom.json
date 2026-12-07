@@ -1,0 +1,5 @@
+{
+  "text_base64": "77u/LS0tCm5hbWU6IGEKZGVzY3JpcHRpb246IGIKLS0tCkJvZHkK",
+  "reason": "skill-md.bom",
+  "message": "SKILL.md starts with a byte-order mark; a byte-order mark is rejected, not stripped"
+}

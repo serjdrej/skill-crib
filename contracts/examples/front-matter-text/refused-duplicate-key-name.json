@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6IGEKZGVzY3JpcHRpb246IGQKbmFtZTogYgotLS0KQm9keQo=",
+  "reason": "skill-md.duplicate-key",
+  "message": "The front matter has the key name more than once; keep one"
+}

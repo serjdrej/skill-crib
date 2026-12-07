@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill",
+  "arguments": {
+    "skill_id": "../../etc"
+  },
+  "error": {
+    "code": "unknown_skill",
+    "message": "no such skill"
+  }
+}

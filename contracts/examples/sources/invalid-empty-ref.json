@@ -1,0 +1,1 @@
+{"schema_version": 1, "sources": [{"id": "example", "url": "https://example.test/skills.git", "ref": "", "destination": "upstream/example"}]}

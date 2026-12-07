@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill",
+  "arguments": {
+    "skill_id": "skills/upstream/example-skill",
+    "mode": "full"
+  },
+  "result": {
+    "id": "skills/upstream/example-skill",
+    "content": "# Example\n\nBody.\n",
+    "skill_bytes": 4096,
+    "unavailable_paths": [
+      "../x"
+    ],
+    "resources": [
+      {
+        "relative_path": "references/forms.md",
+        "size_bytes": 2048
+      }
+    ],
+    "hidden_test_files": 2
+  }
+}

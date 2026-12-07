@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "language": "sr-Latn-RS",
+  "script": "Latn",
+  "min_stem_length": 1,
+  "stopwords": [
+    "a"
+  ],
+  "stems": {
+    "s": ""
+  },
+  "synonyms": {
+    "reč": [
+      "word"
+    ]
+  }
+}

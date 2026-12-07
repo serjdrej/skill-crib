@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "manifest_id": "d2ad1dacd590ef4461df1d294ab1af0afee462ba86f96ebb75505a73b6fc12fe",
+  "source": "example-source",
+  "revision": "a1b2c3d4e5f6789012345678901234567890abcd",
+  "copy_policy_revision": "policy-v3",
+  "destination": "upstream/example-source",
+  "declaration": {
+    "url": "https://example.test/skills.git",
+    "ref": "main",
+    "source_path": "skills",
+    "exclude": [],
+    "dotted_source_path": false
+  },
+  "selection": {
+    "imported": [
+      "skills/example/SKILL.md"
+    ],
+    "omitted": [
+      {
+        "path": ".github/workflows/ci.yml",
+        "reason": "outside source_path"
+      },
+      {
+        "path": "scripts/build.sh",
+        "reason": "outside source_path"
+      },
+      {
+        "path": "skills/example/link-to-readme",
+        "reason": "symlink entries are never imported"
+      },
+      {
+        "path": "vendor/lib",
+        "reason": "gitlink entries are never imported"
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill_resource",
+  "arguments": {
+    "skill_id": "skills/upstream/example-skill",
+    "relative_path": "scripts/run.py"
+  },
+  "error": {
+    "code": "resource_not_markdown",
+    "message": "explanation"
+  }
+}

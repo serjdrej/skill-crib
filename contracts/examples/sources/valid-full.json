@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "example-skill",
+      "url": "https://github.com/example/example-skill.git",
+      "ref": "main",
+      "source_path": ".claude/skills/example",
+      "destination": "upstream/example-skill",
+      "exclude": ["skills/draft"],
+      "dotted_source_path": true
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "operation": "build",
+  "discard": true,
+  "operation_id": "1234567812344abc8def123456789abc",
+  "source": "example-skill",
+  "destination": "vendor/example",
+  "manifest_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "previous_lock_entry_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "expected_lock_entry_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "phase": "rolling_back",
+  "planned_writes": [
+    {
+      "path": "guide/SKILL.md",
+      "action": "create",
+      "expected_before": null,
+      "expected_after": {
+        "mode": "100644",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "path": "guide/notes.md",
+      "action": "replace",
+      "expected_before": {
+        "mode": "100644",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected_after": {
+        "mode": "100755",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "path": "guide/old.md",
+      "action": "delete",
+      "expected_before": {
+        "mode": "100644",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected_after": null
+    }
+  ],
+  "created_directories": [],
+  "before_images": [
+    {
+      "path": "guide/notes.md",
+      "mode": "100644",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "path": "guide/old.md",
+      "mode": "100644",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "recovery": {
+    "started_at": "2026-11-23T10:00:00Z",
+    "restored_paths": [
+      "guide/SKILL.md"
+    ],
+    "removed_paths": [
+      "guide/SKILL.md"
+    ]
+  }
+}

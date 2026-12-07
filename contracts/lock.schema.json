@@ -1,0 +1,271 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/lock.schema.json",
+  "title": "skill-crib import lock file",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}(?![\\s\\S])",
+      "description": "A resolved commit id, 40 lowercase hex."
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+      "description": "A SHA-256 digest, 64 lowercase hex."
+    },
+    "copy_policy_revision": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A copy-policy revision label (the release rule in docs/contracts.md: a label never changes its behaviour). Carried by each imported source entry, not by the file: see the source's own description of the field."
+    },
+    "tool_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A tool version: a nonempty string. Each use says whose version it is: a source entry's (see there) or an export archive's."
+    },
+    "skill_path": {
+      "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/repository_relative_path",
+      "description": "The path of a skill's directory, relative to the repository root, not to source_path, as a path is in the review manifest."
+    },
+    "dangling_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skill", "file", "reference"],
+      "description": "A reference the import found in a skill's Markdown to a file that is not among the imported paths: the failure the spec calls a dangling reference (the skill claims a script or resource it no longer has). The spec records \"what could not be found\", so each item says which skill, which file said it, and what it said. That the file lies under the skill is not checked here: it compares two fields of one item, which this schema does not state.",
+      "properties": {
+        "skill": {
+          "$ref": "#/$defs/skill_path",
+          "description": "The skill whose file holds the reference."
+        },
+        "file": {
+          "$ref": "https://skill-crib.dev/contracts/review-manifest.schema.json#/$defs/entry_path",
+          "description": "The Markdown file that holds the reference: an entry of the source tree, relative to the repository root, so never the repository root itself."
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The reference as the Markdown wrote it, not as a resolved path: it can be a path that names nothing, or one that leaves the repository, and a grammar of paths would refuse exactly the references this field exists to report."
+        }
+      }
+    },
+    "utc_timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z(?![\\s\\S])",
+      "description": "An RFC 3339 timestamp in UTC."
+    }
+  },
+  "required": ["schema_version", "sources"],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "sources": {
+      "type": "array",
+      "description": "Destinations must not overlap: no source may own a destination that is another source's destination or descendant. JSON Schema cannot compare members of this array; Task 9 enforces this rule elsewhere.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "url", "source_path", "destination", "tool_version", "provenance", "imported_skill_count", "owned_paths", "excluded_skills", "dangling_references", "omitted_paths"],
+        "properties": {
+          "id": {
+            "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/source_identifier"
+          },
+          "url": {
+            "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/remote_repository_url"
+          },
+          "source_path": {
+            "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/repository_relative_path"
+          },
+          "destination": {
+            "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/library_destination"
+          },
+          "exclude": {
+            "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/repository_relative_path_list"
+          },
+          "tool_version": {
+            "$ref": "#/$defs/tool_version",
+            "description": "The version of the tool that last wrote this entry, whatever the operation (an import, --adopt, --relocate or any other). Required on every source. It is here and not at the top of the file because each source is published by its own replacement of the lock file (docs/contracts.md, recovery properties): after source A is published under one tool version and source B under another, a single file-level field would describe only whichever was written last. An adopted source names the tool that recorded the adoption."
+          },
+          "copy_policy_revision": {
+            "$ref": "#/$defs/copy_policy_revision",
+            "description": "The copy policy of the last import that wrote this source's imported paths. An operation that changes the entry without writing imported bytes (--adopt, --relocate, or any other that only records) keeps it unchanged, so it still names the policy that produced the bytes recorded as imported. A source that has never been imported (provenance \"adopted\") has no such import, so the field is forbidden there, under the same conditional that forbids revision, resolved_from, imported_at and review. Required when provenance is \"imported\". It is here and not at the top of the file because each source is published by its own replacement of the lock file and may have been imported under a different copy policy from the others."
+          },
+          "provenance": {
+            "enum": ["imported", "adopted"],
+            "description": "How the source came to be in the lock. \"imported\": a build applied a reviewed manifest to it, so revision, resolved_from, imported_at, review and copy_policy_revision are required. \"adopted\": the source has only ever been adopted (--adopt on a destination the tool did not write), so no revision was resolved, no import happened and no manifest was applied; revision, resolved_from, imported_at, review and copy_policy_revision are forbidden, because any value would be a claim the tool cannot back, every owned path has origin \"adopted\", and imported_skill_count is 0, since nothing was imported. A source that was imported and later has some paths adopted (--adopt after a modification) stays \"imported\"; only those paths carry origin \"adopted\"."
+          },
+          "revision": {
+            "$ref": "#/$defs/revision",
+            "description": "Present only when provenance is \"imported\"."
+          },
+          "resolved_from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Present only when provenance is \"imported\"."
+          },
+          "imported_at": {
+            "$ref": "#/$defs/utc_timestamp",
+            "description": "Present only when provenance is \"imported\"."
+          },
+          "review": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["manifest_id", "approval"],
+            "description": "The approval this source was last applied under. Present only when provenance is \"imported\".",
+            "properties": {
+              "manifest_id": {
+                "$ref": "#/$defs/sha256",
+                "description": "The manifest_id of the review manifest the source was applied from. Without it an import cannot be tied to the approval that allowed it. Also applies under --no-review, which skips the approval and not the manifest."
+              },
+              "approval": {
+                "enum": ["approved", "skipped"],
+                "description": "\"approved\": the manifest carried an approval object when it was applied. \"skipped\": it was applied with --no-review. Without \"skipped\" a bypass of review is invisible once the build is over."
+              }
+            }
+          },
+          "imported_skill_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20000,
+            "description": "The count cannot exceed the 20,000 entries accepted by review inventory."
+          },
+          "owned_paths": {
+            "type": "array",
+            "description": "Every regular file the tool owns under the destination. Within one source, paths must be unique under the component-wise path collision key (lock.owned-path-duplicate). A directory is implied by the files under it; an empty directory is not recorded, by decision.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "mode", "sha256", "origin"],
+              "properties": {
+                "path": {
+                  "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/repository_relative_path"
+                },
+                "mode": {
+                  "$ref": "https://skill-crib.dev/contracts/review-manifest.schema.json#/$defs/mode",
+                  "not": {
+                    "enum": ["120000", "160000"]
+                  },
+                  "description": "The Git mode, the same definition as an entry's mode in the review manifest, of which an owned path can hold only \"100644\" and \"100755\". \"120000\" (symlink) and \"160000\" (gitlink) are refused: the tool never writes a link or a submodule, so neither can be an owned path (the manifest lists them as entries, which the copy policy omits). Recording the mode makes a change of the executable bit visible to the ownership check."
+                },
+                "sha256": {
+                  "$ref": "#/$defs/sha256",
+                  "description": "SHA-256 of the file's content bytes."
+                },
+                "origin": {
+                  "enum": ["imported", "adopted"],
+                  "description": "\"imported\": the tool wrote this path from a reviewed manifest. \"adopted\": the tool recorded the path as it found it (--adopt), so its bytes were never reviewed by the tool."
+                }
+              }
+            }
+          },
+          "excluded_skills": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/skill_path"
+            },
+            "description": "The skills the source's exclude list kept out of the import, one path each: the spec's \"what was excluded\". Always present, [] when none, so that an empty report is told from a missing one."
+          },
+          "dangling_references": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/dangling_reference"
+            },
+            "description": "The references found to files that are not among the imported paths: the spec's \"what could not be found\". Always present, [] when none. A reference scan catches paths named in Markdown and proves nothing about the rest, so an empty list is not a statement that nothing is missing."
+          },
+          "omitted_paths": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "https://skill-crib.dev/contracts/review-manifest.schema.json#/properties/selection/properties/omitted/items"
+            },
+            "description": "The paths the copy policy left out, each with its reason: the same item as selection.omitted in the review manifest, referenced and not restated, so the lock and the manifest cannot disagree on what an omission is. Always present, [] when none. Whether the entries are sorted, and whether they equal the manifest's omissions, compare arrays and are not checked here."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "type": "object",
+              "required": ["provenance"],
+              "properties": {
+                "provenance": {
+                  "const": "imported"
+                }
+              }
+            },
+            "then": {
+              "required": ["revision", "resolved_from", "imported_at", "review", "copy_policy_revision"]
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "required": ["provenance"],
+              "properties": {
+                "provenance": {
+                  "const": "adopted"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": ["revision"]
+                  },
+                  {
+                    "required": ["resolved_from"]
+                  },
+                  {
+                    "required": ["imported_at"]
+                  },
+                  {
+                    "required": ["review"]
+                  },
+                  {
+                    "required": ["copy_policy_revision"]
+                  }
+                ]
+              },
+              "properties": {
+                "imported_skill_count": {
+                  "const": 0
+                },
+                "owned_paths": {
+                  "items": {
+                    "properties": {
+                      "origin": {
+                        "const": "adopted"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["owned_paths"],
+              "properties": {
+                "owned_paths": {
+                  "maxItems": 0
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "imported_skill_count": {
+                  "const": 0
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

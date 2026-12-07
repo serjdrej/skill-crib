@@ -1,0 +1,6 @@
+{
+  "text_base64": "LS0tCm5hbWU6INCQ0L3QsNC70LjQtyDQtNC+0LPQvtCy0L7RgNC+0LIKZGVzY3JpcHRpb246INCg0LDQt9Cx0L7RgCDRgtC10LrRgdGC0LAg0LTQvtCz0L7QstC+0YDQsCDQuCDQtdCz0L4g0YDQuNGB0LrQvtCyCi0tLQrQotC10LrRgdGCLgo=",
+  "name": "Анализ договоров",
+  "description": "Разбор текста договора и его рисков",
+  "body_offset": 125
+}

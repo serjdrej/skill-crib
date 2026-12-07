@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill_resource",
+  "arguments": {
+    "skill_id": "skills/upstream/example-skill",
+    "relative_path": "references/forms.md",
+    "section": "Forms"
+  },
+  "result": {
+    "content": "## Forms\n"
+  }
+}

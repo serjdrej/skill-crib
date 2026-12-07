@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill_resource",
+  "arguments": {
+    "skill_id": "skills/upstream/example-skill",
+    "relative_path": "../../etc/passwd"
+  },
+  "error": {
+    "code": "limit_out_of_range",
+    "message": "path leaves the skill directory"
+  }
+}

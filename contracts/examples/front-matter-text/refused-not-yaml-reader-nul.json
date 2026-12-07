@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6IGEKZGVzY3JpcHRpb246ICJiAGMiCi0tLQpCb2R5Cg==",
+  "reason": "skill-md.not-yaml",
+  "message": "the front matter contains a character YAML does not allow (line 3, column 16)"
+}

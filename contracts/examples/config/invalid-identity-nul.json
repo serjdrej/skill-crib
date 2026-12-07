@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "libraries": {
+    "skills-9f0fc3e539d7f065": {
+      "canonical_identity": "/srv/skills\u0000",
+      "original_path": "/srv/skills"
+    }
+  }
+}

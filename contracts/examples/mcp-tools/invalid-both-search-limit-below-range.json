@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "tool": "search_skills",
+  "arguments": {
+    "query": "p",
+    "limit": 0
+  },
+  "result": {
+    "skills": [
+      {
+        "id": "skills/upstream/example-skill",
+        "name": "example-skill",
+        "description": "An example skill.",
+        "skill_bytes": 4096
+      }
+    ],
+    "unavailable_skill_ids": []
+  },
+  "error": {
+    "code": "limit_out_of_range",
+    "message": "explanation"
+  }
+}

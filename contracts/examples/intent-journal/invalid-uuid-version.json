@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "operation": "build",
+  "discard": false,
+  "operation_id": "1234567812345abc8def123456789abc",
+  "source": "example-skill",
+  "destination": "vendor/example",
+  "manifest_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "previous_lock_entry_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "expected_lock_entry_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "phase": "prepared",
+  "planned_writes": [
+    {
+      "path": "guide/SKILL.md",
+      "action": "create",
+      "expected_before": null,
+      "expected_after": {
+        "mode": "100644",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  ],
+  "created_directories": [],
+  "before_images": []
+}

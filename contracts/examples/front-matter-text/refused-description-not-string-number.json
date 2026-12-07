@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6IGEKZGVzY3JpcHRpb246IDQyCi0tLQpCb2R5Cg==",
+  "reason": "front-matter.description-not-string",
+  "message": "YAML read the value of description as a whole number; put it in quotes to make it text"
+}

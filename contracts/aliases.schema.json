@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/aliases.schema.json",
+  "title": "skill-crib curated aliases",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "aliases"],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "aliases": {
+      "type": "object",
+      "description": "Maps NFC skill IDs to curated search phrases. The owning library is identified by the containing directory, including in an export archive.",
+      "propertyNames": {
+        "$ref": "https://skill-crib.dev/contracts/mcp-tools.schema.json#/$defs/skill_id"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One curated search phrase. The aliases.phrase-not-text rule rejects lone surrogates."
+        }
+      }
+    }
+  }
+}

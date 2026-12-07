@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/sources.schema.json",
+  "title": "skill-crib sources file",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "source_identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*(?![\\s\\S])"
+    },
+    "remote_repository_url": {
+      "type": "string",
+      "pattern": "^(?:https://[^/\\s]+(?:/[^\\s]*)?|ssh://[^/\\s]+(?:/[^\\s]*)?|(?!.*://)(?:(?:[^@/\\s:]+@[^@/\\s:]+)|[^@/\\s:]{2,}):[^\\s]+)(?![\\s\\S])",
+      "description": "A remote repository locator: https://, ssh://, or scp-like [user@]host:path. A bare scp-like host must have at least two characters so C:path is refused as a Windows drive-relative path; user@host:path is unambiguous and may use a one-character host. A local path is not a URL and is refused here rather than silently cloned."
+    },
+    "repository_relative_path": {
+      "type": "string",
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.(?:/|(?![\\s\\S])))[^\\x00-\\x1F\\x7F]+(?![\\s\\S])",
+      "description": "A repository-relative, POSIX-separated path. Backslashes, drive qualifiers, absolute paths, and '..' components are refused; '.' is permitted. No C0 control character (U+0000-U+001F) or DEL (U+007F) is permitted: this names a path the tool writes to, not a label."
+    },
+    "library_destination": {
+      "type": "string",
+      "pattern": "^(?![A-Za-z]:)(?!\\.{1,2}(?:/|(?![\\s\\S])))[^/\\\\\\x00-\\x1F\\x7F]+(?:/(?!\\.{1,2}(?:/|(?![\\s\\S])))[^/\\\\\\x00-\\x1F\\x7F]+)*(?![\\s\\S])",
+      "description": "A destination is one or more nonempty POSIX-separated components, joined by a single '/'; no component may be '.' or '..', and a backslash is refused. A leading drive qualifier is refused. Unlike repository_relative_path, a destination may not name the library root. No C0 control character (U+0000-U+001F) or DEL (U+007F) is permitted: this names a path the tool writes to, not a label."
+    },
+    "repository_relative_path_list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/repository_relative_path"
+      },
+      "description": "A list of repository-relative, POSIX-separated paths."
+    },
+    "ref": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Defaults to the remote's default branch; the resolved ref is recorded in the lock."
+    },
+    "dotted_source_path": {
+      "type": "boolean",
+      "default": false
+    },
+    "source_path_policy": {
+      "description": "The source-path policy, one definition for every object that carries a source_path and a dotted_source_path: a source entry here, and the declaration in the review manifest. It refuses a hard-blocked source root, and requires dotted_source_path to be true for a path with a dotted component. Both properties are read only if present, so it holds for a source entry that omits them and for a declaration that always has them. A violation of this policy is a policy refusal, exit 2, not invalid input, exit 1, wherever it is detected: by this schema, by src/skill_crib/rules.py check_source_path, or at the inventory step of a build (docs/contracts.md, \"Exit codes\": the exit code is decided by the rule broken, not by the mechanism that found it). A value is judged against this policy only once it is well-formed: a document that breaks any non-policy rule as well (the path grammar, for source_path \"..\" with no opt-in) is exit 1, and exit 2 is given only when this policy is the only rule broken.",
+      "allOf": [
+        {
+          "not": {
+            "type": "object",
+            "required": ["source_path"],
+            "properties": {
+              "source_path": {
+                "type": "string",
+                "pattern": "(^|/)(?:\\.git|\\.mcp|agents|commands|external_plugins|hooks)(?:/|(?![\\s\\S]))"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "allOf": [
+              {
+                "required": ["source_path"],
+                "properties": {
+                  "source_path": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "pattern": "(^|/)\\.[^/]+"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "not": {
+                  "required": ["source_path"],
+                  "properties": {
+                    "source_path": {
+                      "type": "string",
+                      "pattern": "(^|/)(?:\\.git|\\.mcp|agents|commands|external_plugins|hooks)(?:/|(?![\\s\\S]))"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "required": ["dotted_source_path"],
+            "properties": {
+              "dotted_source_path": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "required": ["schema_version", "sources"],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "url", "destination"],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/source_identifier"
+          },
+          "url": {
+            "$ref": "#/$defs/remote_repository_url"
+          },
+          "ref": {
+            "$ref": "#/$defs/ref"
+          },
+          "source_path": {
+            "$ref": "#/$defs/repository_relative_path",
+            "default": ".",
+            "description": "'.' is legal here and means the repository root."
+          },
+          "destination": {
+            "$ref": "#/$defs/library_destination",
+            "description": "Required. No contract states a default, and the lock and the review manifest each require one, so the tool does not invent where a user's skills land."
+          },
+          "exclude": {
+            "$ref": "#/$defs/repository_relative_path_list"
+          },
+          "dotted_source_path": {
+            "$ref": "#/$defs/dotted_source_path"
+          }
+        },
+        "allOf": [
+          {
+            "$ref": "#/$defs/source_path_policy"
+          }
+        ]
+      }
+    }
+  }
+}

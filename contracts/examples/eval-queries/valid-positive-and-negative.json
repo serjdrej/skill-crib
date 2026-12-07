@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "queries": [
+    {"query": "brew coffee with a filter", "expected_skill_ids": ["examples/café", "examples/filters"]},
+    {"query": "zzzxylophone", "expected_skill_ids": []},
+    {"query": "", "expected_skill_ids": []}
+  ]
+}

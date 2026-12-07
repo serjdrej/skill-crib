@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "tool": "search_skills",
+  "arguments": {
+    "query": "example",
+    "limit": 5
+  },
+  "result": {
+    "skills": [
+      "x"
+    ],
+    "unavailable_skill_ids": []
+  }
+}

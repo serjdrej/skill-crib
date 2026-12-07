@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/review-manifest.schema.json",
+  "title": "skill-crib review manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "entry_path": {
+      "allOf": [
+        {
+          "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/repository_relative_path"
+        },
+        {
+          "not": {
+            "const": "."
+          }
+        }
+      ],
+      "description": "A relative POSIX path, using the repository_relative_path grammar, that additionally may not be '.'. The grammar says nothing about what the path names; each use site says that."
+    },
+    "mode": {
+      "enum": ["100644", "100755", "120000", "160000"],
+      "description": "The Git mode as a string. These four are Git's own complete set of non-tree modes (regular file, executable file, symlink, gitlink); a tree is not an entry. The one definition: a manifest entry and a lock owned path both reference it."
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "mode", "matched"],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/entry_path",
+          "description": "Names a file. Relative to the repository root, not to source_path: an entry outside source_path is still listed here, and selection omits it with a reason."
+        },
+        "mode": {
+          "$ref": "#/$defs/mode"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The byte length of the entry's content. Required for every mode except 160000 (gitlink), which has no content in this repository."
+        },
+        "sha256": {
+          "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256",
+          "description": "SHA-256 of the entry's content bytes as stored in the commit (for a symlink, its target string's bytes). Not Git's SHA-1 blob id. Required for every mode except 160000 (gitlink)."
+        },
+        "commit": {
+          "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/revision",
+          "description": "The submodule's commit, 40 lowercase hex, using the same grammar as the manifest's own revision field. Present only when mode is 160000 (gitlink), which has no content in this repository and so carries this instead of size and sha256."
+        },
+        "matched": {
+          "type": "array",
+          "items": {
+            "enum": ["suffix", "executable_bit", "git_mode", "shebang"]
+          },
+          "uniqueItems": true,
+          "description": "The names of the executable-file checks this entry matched, empty when none did. The check names are exactly the spec's three checks, with Git modes split from the executable bit because they are separate facts. entries lists every path, matched or not, so that a file that slipped past the checks is still visible to a reader; the schema cannot check that entries is complete, and does not pretend to."
+        }
+      },
+      "allOf": [
+        {
+          "description": "The gitlink conditional below only makes sense for an object instance; without this outer guard, a non-object entry (already refused by the 'type' keyword above) also trips the inner 'not' clauses, because 'required' vacuously passes on a non-object instance and produces a second, spurious error.",
+          "if": {
+            "type": "object"
+          },
+          "then": {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "160000"
+                }
+              },
+              "required": ["mode"]
+            },
+            "then": {
+              "required": ["commit"],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": ["size"]
+                  },
+                  {
+                    "required": ["sha256"]
+                  }
+                ]
+              }
+            },
+            "else": {
+              "required": ["size", "sha256"],
+              "not": {
+                "required": ["commit"]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "manifest_id",
+    "source",
+    "revision",
+    "copy_policy_revision",
+    "destination",
+    "declaration",
+    "entries",
+    "selection"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "manifest_id": {
+      "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/sha256",
+      "description": "The SHA-256, lowercase hex, of the canonical JSON of the object with exactly these seven keys taken from the manifest: source, revision, entries, selection, copy_policy_revision, destination, declaration. Canonical JSON means, in Python: json.dumps(scope, sort_keys=True, separators=(\",\", \":\"), ensure_ascii=False).encode(\"utf-8\"); sort_keys applies at every depth, so the keys inside declaration are sorted too, and a null ref is JSON null. approval and schema_version are outside the hashed scope, so approving a manifest does not change its id. This schema cannot compute or check the digest; Task 9 implements it from this description."
+    },
+    "source": {
+      "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/source_identifier",
+      "description": "The source's id, the same identity as id in the sources and lock contracts."
+    },
+    "revision": {
+      "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/revision",
+      "description": "The resolved commit, the same thing as the lock's revision. A manifest never names a branch or tag."
+    },
+    "copy_policy_revision": {
+      "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/copy_policy_revision"
+    },
+    "destination": {
+      "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/library_destination"
+    },
+    "declaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "ref", "source_path", "exclude", "dotted_source_path"],
+      "allOf": [
+        {
+          "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/source_path_policy"
+        }
+      ],
+      "description": "The source declaration's fields that decide what is imported and where, recorded as resolved so that two declarations meaning the same thing hash the same. All five are required. ref is the ref as written, or null when the declaration gives none (the remote's default branch). source_path is \".\" when the declaration gives none. exclude is the list, [] when the declaration gives none, recorded sorted by code point and without duplicates, because exclusion order means nothing and two declarations that mean the same thing must hash the same (uniqueItems is checked here; sortedness compares items of one array, which this schema cannot state, and Task 9 enforces it). dotted_source_path is a boolean, false when the declaration gives none. Each field uses its definition in the sources contract; nothing is restated here. The source-path policy of the sources contract (a hard-blocked source root is refused; a dotted component requires dotted_source_path true) is referenced as one definition and applies to the declaration exactly as to a source entry. The declaration is part of the hashed scope (see manifest_id), so a change to any of these fields invalidates the manifest. The source's id and destination are top-level fields of the manifest and are not repeated here.",
+      "properties": {
+        "url": {
+          "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/remote_repository_url"
+        },
+        "ref": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/ref"
+            }
+          ],
+          "description": "The declaration's ref as written, or null when it gives none. Never a resolved commit: that is the manifest's revision."
+        },
+        "source_path": {
+          "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/repository_relative_path",
+          "description": "\".\" when the declaration gives none."
+        },
+        "exclude": {
+          "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/repository_relative_path_list",
+          "uniqueItems": true,
+          "description": "[] when the declaration gives none. Sorted by code point and without duplicates; Task 9 enforces the order."
+        },
+        "dotted_source_path": {
+          "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/dotted_source_path",
+          "description": "false when the declaration gives none."
+        }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/entry"
+      },
+      "description": "Every path in the source tree at revision, matched or not. entries is strictly increasing by path (code-point order), which also makes paths unique; manifest_id depends on order, so without this rule one tree has many ids. This schema cannot state that ordering rule; Task 9 enforces it."
+    },
+    "selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["imported", "omitted"],
+      "description": "Which entries would be imported and which omitted, with a reason for each omission. imported and omitted are each strictly increasing by path; every entry path appears in exactly one of them, and neither names a path that is not an entry. Every path in imported names an entry whose mode is 100644 or 100755: a symlink (120000) or a gitlink (160000) is never imported and is listed in omitted with a reason, because the lock can own only regular files. This schema cannot state those rules, which compare two arrays; Task 9 enforces them.",
+      "properties": {
+        "imported": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entry_path",
+            "description": "Names an entry of this manifest, i.e. a file, relative to the repository root."
+          }
+        },
+        "omitted": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "reason"],
+            "properties": {
+              "path": {
+                "$ref": "#/$defs/entry_path",
+                "description": "Names an entry of this manifest, i.e. a file, relative to the repository root."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Reasons come from the copy policy named by copy_policy_revision; this contract does not enumerate them, because any list written here would be one reason short of the policy."
+              }
+            }
+          }
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approved_at", "approved_by", "scope"],
+      "description": "Optional. When present, records that an approval was given and exactly what it covers.",
+      "properties": {
+        "approved_at": {
+          "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/utc_timestamp"
+        },
+        "approved_by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A label, not an identity claim: the schema does not verify who approved, only that a nonempty label was recorded. The tool takes it from the optional --by <label> of build --approve and writes the literal \"local\" when --by is absent. It never fills it from the operating system's account name: that is personal data in a file that can leave the machine in an export or a report."
+        },
+        "scope": {
+          "type": "array",
+          "items": {
+            "enum": ["blobs", "selection", "copy_policy", "destination"]
+          },
+          "minItems": 4,
+          "uniqueItems": true,
+          "description": "What the approval covers. Must contain all four of blobs, selection, copy_policy, destination, each once: partial approval is not a state this contract has, because an approval that covers blobs but not selection cannot be checked at import time."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill_resource",
+  "arguments": {
+    "relative_path": "references/forms.md",
+    "mode": "full"
+  },
+  "result": {
+    "content": "# Forms\n"
+  }
+}

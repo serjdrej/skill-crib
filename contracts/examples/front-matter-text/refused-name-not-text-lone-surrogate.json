@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6ICJcdUQ4MDAiCmRlc2NyaXB0aW9uOiBkCi0tLQpCb2R5Cg==",
+  "reason": "front-matter.name-not-text",
+  "message": "The value of name holds a code point of category Cs, which is not text"
+}

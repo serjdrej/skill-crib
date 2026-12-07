@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "language": "xx",
+  "script": "Xxxx",
+  "min_stem_length": 2,
+  "stopwords": [],
+  "stems": {},
+  "synonyms": {
+    "search": [
+      "find"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill",
+  "arguments": {
+    "skill_id": "skills/upstream/example-skill",
+    "section": "U"
+  },
+  "result": {
+    "id": "skills/upstream/example-skill",
+    "content": "## Usage\n\nText.\n",
+    "skill_bytes": 4096,
+    "unavailable_paths": []
+  },
+  "error": {
+    "code": "outline_with_section",
+    "message": "explanation"
+  }
+}

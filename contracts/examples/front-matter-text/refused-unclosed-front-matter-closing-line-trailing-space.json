@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6IGEKZGVzY3JpcHRpb246IGIKLS0tIApCb2R5Cg==",
+  "reason": "skill-md.unclosed-front-matter",
+  "message": "The front matter is not closed: no later line is exactly ---"
+}

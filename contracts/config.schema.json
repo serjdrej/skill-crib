@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/config.schema.json",
+  "title": "skill-crib local library registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "libraries"],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "libraries": {
+      "type": "object",
+      "description": "The registry at <state_root>/config.json. Each key is derived from its record's canonical_identity (config.library-key-mismatch).",
+      "propertyNames": {
+        "$ref": "https://skill-crib.dev/contracts/export.schema.json#/$defs/library_record/properties/key"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/library_record"
+      }
+    }
+  },
+  "$defs": {
+    "library_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["canonical_identity", "original_path"],
+      "properties": {
+        "canonical_identity": {
+          "type": "string",
+          "pattern": "^(?:/|[a-z]:/|(?:/{1,2}|[a-z]:/)[^/]+(?:/[^/]+)*)(?![\\s\\S])",
+          "not": {
+            "type": "string",
+            "pattern": "[\\u0000-\\u001f\\u007f]|/\\.{1,2}(?:/|(?![\\s\\S]))"
+          },
+          "description": "An absolute path in canonical spelling. Slash separates nonempty components. Only the POSIX and drive roots end with a slash. Dot segments, C0 controls and DEL are forbidden. The config.canonical-identity rule checks NFC and the absence of lone surrogates. In drive and UNC paths it also requires NFC of casefold() and forbids backslashes."
+        },
+        "original_path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The library path in its original spelling, for local inspection."
+        },
+        "resolved_path": {
+          "type": "string",
+          "pattern": "^(?:/|[A-Za-z]:[\\\\/]|\\\\\\\\)",
+          "not": {
+            "pattern": "[\\u0000\\uD800-\\uDFFF]"
+          },
+          "description": "The absolute path resolved at registration, in its filesystem spelling before canonical normalization. Legacy records may omit it. At runtime it must resolve to canonical_identity and identify the same directory as an existing absolute original_path."
+        }
+      }
+    }
+  }
+}

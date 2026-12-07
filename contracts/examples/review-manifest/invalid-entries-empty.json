@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "manifest_id": "a757e309096a34a768c4e90bcefda957b6feaab30fc10fdaf2a2095b5b791797",
+  "source": "example-source",
+  "revision": "a1b2c3d4e5f6789012345678901234567890abcd",
+  "copy_policy_revision": "policy-v3",
+  "destination": "upstream/example-source",
+  "declaration": {
+    "url": "https://example.test/skills.git",
+    "ref": "main",
+    "source_path": "skills",
+    "exclude": [],
+    "dotted_source_path": false
+  },
+  "entries": [],
+  "selection": {
+    "imported": [],
+    "omitted": []
+  }
+}

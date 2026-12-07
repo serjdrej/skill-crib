@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/lock-published.schema.json",
+  "title": "skill-crib first lock publication marker",
+  "description": "Stored as lock.published beside sources.lock.json. A marker with a missing sources.lock.json is C9.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "first_published_at"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "first_published_at": { "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/utc_timestamp" }
+  }
+}

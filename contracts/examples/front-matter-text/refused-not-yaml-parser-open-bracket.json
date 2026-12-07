@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6IGEKZGVzY3JpcHRpb246IGIKbWV0YWRhdGE6IFsKLS0tCkJvZHkK",
+  "reason": "skill-md.not-yaml",
+  "message": "the front matter's YAML structure is malformed or incomplete (line 5, column 1)"
+}

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "operation": "remove",
+  "discard": false,
+  "operation_id": "1234567812344abc8def123456789abc",
+  "source": "example-skill",
+  "destination": "vendor/example",
+  "manifest_id": null,
+  "previous_lock_entry_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "expected_lock_entry_sha256": null,
+  "phase": "completed",
+  "planned_writes": [
+    {
+      "path": "guide/old.md",
+      "action": "delete",
+      "expected_before": {
+        "mode": "100644",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected_after": null
+    }
+  ],
+  "created_directories": [
+    "vendor/example/guide"
+  ],
+  "before_images": [
+    {
+      "path": "guide/old.md",
+      "mode": "100644",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

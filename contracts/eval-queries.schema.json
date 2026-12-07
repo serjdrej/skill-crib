@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/eval-queries.schema.json",
+  "title": "skill-crib search evaluation queries",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "queries"],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "queries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["query", "expected_skill_ids"],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The query sent to search. An empty query can exercise the no-terms case. The eval-queries.query-not-text rule rejects lone surrogates."
+          },
+          "expected_skill_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "description": "The unordered set of relevant NFC skill IDs. An empty array is a negative (unanswerable) case and expects no results.",
+            "items": {
+              "$ref": "https://skill-crib.dev/contracts/mcp-tools.schema.json#/$defs/skill_id"
+            }
+          }
+        }
+      }
+    }
+  }
+}

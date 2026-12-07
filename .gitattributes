@@ -1,0 +1,10 @@
+# The Unicode licence must stay byte for byte what Unicode published (its SHA-256 is tested); -text stops core.autocrlf from rewriting its line endings on checkout.
+src/skill_crib/LICENSE-UNICODE.txt -text
+# The generated table is written by tools/generate_unicode_scripts.py with LF; eol=lf makes every checkout the same bytes as the generator's output.
+src/skill_crib/unicode_scripts.py text eol=lf
+# The advertised input schemas are written by tools/generate_advertised_input_schemas.py with LF, and a test requires the file to equal the generator's bytes; eol=lf makes every checkout, including core.autocrlf=true on Windows, those bytes.
+contracts/mcp-input-schemas.json text eol=lf
+# The embedded copy of those schemas is written by tools/generate_input_schemas.py with LF, and a test requires the file to equal the generator's bytes; eol=lf makes every checkout those bytes.
+src/skill_crib/input_schemas.py text eol=lf
+# The one checked-in fixture library keeps the bytes it was written with; -text stops core.autocrlf from rewriting its line endings on checkout.
+tests/fixtures/library/** -text

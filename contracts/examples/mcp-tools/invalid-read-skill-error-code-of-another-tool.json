@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill",
+  "arguments": {
+    "skill_id": "skills/none"
+  },
+  "error": {
+    "code": "resource_outside_skill",
+    "message": "no such skill"
+  }
+}

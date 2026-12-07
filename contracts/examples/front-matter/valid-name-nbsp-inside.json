@@ -1,0 +1,4 @@
+{
+  "name": "a\u00a0b",
+  "description": "Non-breaking space between letters is not blank."
+}

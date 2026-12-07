@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "tool": "read_skill",
+  "arguments": {
+    "skill_id": "skills/upstream/Alpha"
+  },
+  "error": {
+    "code": "unreadable_skill",
+    "message": "skills/upstream/Alpha and skills/upstream/alpha collide under the collision key"
+  }
+}

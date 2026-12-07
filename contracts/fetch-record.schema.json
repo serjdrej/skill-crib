@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/fetch-record.schema.json",
+  "title": "skill-crib review material fetch record",
+  "description": "Stored as .fetched.json under the per-library review directory for the source and revision. Only complete marks fully fetched and hashed material.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "source", "revision", "status", "started_at"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "source": { "$ref": "https://skill-crib.dev/contracts/sources.schema.json#/$defs/source_identifier" },
+    "revision": { "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/revision" },
+    "status": { "enum": ["fetching", "complete", "failed"] },
+    "started_at": { "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/utc_timestamp" },
+    "completed_at": {
+      "$ref": "https://skill-crib.dev/contracts/lock.schema.json#/$defs/utc_timestamp",
+      "description": "Optional timestamp for a fetch attempt that has finished, successfully or unsuccessfully."
+    }
+  },
+  "if": { "properties": { "status": { "const": "fetching" } } },
+  "then": { "properties": { "completed_at": false } }
+}

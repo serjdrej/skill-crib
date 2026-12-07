@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "operation": "relocate",
+  "operation_id": "1234567812344abc8def123456789abc",
+  "source": "example-skill",
+  "destination": "vendor/example",
+  "manifest_id": null,
+  "previous_lock_entry_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "expected_lock_entry_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "phase": "published",
+  "planned_writes": [
+    {
+      "path": "guide/SKILL.md",
+      "action": "move",
+      "expected_before": {
+        "mode": "100644",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected_after": {
+        "mode": "100644",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  ],
+  "created_directories": [
+    "vendor/example",
+    "vendor/example/guide"
+  ],
+  "before_images": [],
+  "source_destination": "vendor/old"
+}

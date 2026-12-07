@@ -1,0 +1,670 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skill-crib.dev/contracts/mcp-tools.schema.json",
+  "title": "skill-crib MCP tools",
+  "description": "One exchange with the server's MCP surface: a tool name, the arguments the caller sent, and exactly one of a result or an error. The surface is exactly three tools: search_skills, read_skill, read_skill_resource. Adding a tool is a breaking change to this contract (see docs/contracts.md); a schema cannot say so. Argument schemas describe what a caller may send, not what the server will accept: a request the server refuses is still a well-formed request, so that its error exchange can be a valid example. Grammar belongs in results, where the server is the author.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "tool", "arguments"],
+  "$defs": {
+    "nonempty_string": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A nonempty string with no further grammar. Used for argument values, which describe what a caller may send."
+    },
+    "non_negative_integer": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "An integer of zero or more."
+    },
+    "skill_id": {
+      "$ref": "https://skill-crib.dev/contracts/review-manifest.schema.json#/$defs/entry_path",
+      "description": "A skill's id: the POSIX path of the skill's directory relative to the library root, for example skills/upstream/example-skill. It has exactly the grammar of entry_path in the review manifest contract (a relative POSIX path, no '..', no backslash, no control character, not '.'). It is never '.': a SKILL.md at the library root itself is not a skill in a library. That rule belongs to the library contract (docs/contracts.md, \"The library\", Identifier), which states it there. This grammar applies to results only; a skill_id in arguments is any nonempty string. What the server does about a collision, an NFD directory or a path outside this grammar: docs/contracts.md, \"The library\"."
+    },
+    "resource_relative_path": {
+      "$ref": "https://skill-crib.dev/contracts/review-manifest.schema.json#/$defs/entry_path",
+      "description": "A path relative to a skill's directory, POSIX-separated, naming a file, never '.' (in unavailable_paths it may also name a directory that could not be listed). It has exactly the grammar of entry_path in the review manifest contract. A name that grammar refuses, or that holds a lone surrogate, is never listed or served. This grammar applies to results only; a relative_path in arguments is any nonempty string, so that '../../etc/passwd' is a well-formed request whose answer is an error."
+    },
+    "error_message": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A human-readable explanation. A message never carries an absolute path; skill_root, a result field, is the only field in the whole surface that may. This schema cannot reliably detect a path inside prose and does not pretend to; Stage 1 tests the rule against the server's real messages."
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "description": "The shape shared by every tool's error, and by the two codes of server_error_code: {code, message}, nothing else. Each tool's own error definition adds the closed set of codes that tool can raise, and every one of them also accepts the codes of server_error_code. A call whose arguments fail the argument schema is answered invalid_parameters by the transport (docs/contracts.md, \"The stdio transport\"); that code is transport_error_code, no tool's error accepts it, and no exchange carries it.",
+      "properties": {
+        "code": {
+          "description": "Closed per tool: the tool's own codes (see each tool's error definition) and the codes of server_error_code. The type is not restated here: the enums refuse anything that is not one of them."
+        },
+        "message": {
+          "$ref": "#/$defs/error_message"
+        }
+      }
+    },
+    "server_error_code": {
+      "enum": ["library_unavailable", "internal_error"],
+      "description": "The codes of the failures that belong to no tool: one definition, referenced by the error definition of every tool and restated by none, so a tool cannot be given one of them and not the other. Each is a complete answer, an error exchange like any other; the server does not stop, and the next call is handled as if this one had not happened. library_unavailable: the library root, its identity or its registry cannot be used, or search_skills cannot use the index or a language pack is invalid. When the index is missing, search falls back to names and descriptions. An index refusal names skill-crib index. internal_error: a defect in the server, an exception no listed code anticipated, caught at the boundary of the call; the message says what failed, enough to file an issue, and carries no absolute path, so no stack trace. Neither is raised for one skill failing: a skill that cannot be parsed is listed in unavailable_skill_ids (search_skills) or answered by unreadable_skill (read_skill, read_skill_resource), and a file that cannot be read is answered by unreadable_resource. The message of either never carries an absolute path (error_message). These are not the only codes a client can meet: a call whose arguments fail the argument schema is answered invalid_parameters by the transport (docs/contracts.md, \"The stdio transport\"), which is transport_error_code, outside this set and outside every tool's."
+    },
+    "transport_error_code": {
+      "enum": ["invalid_parameters"],
+      "description": "The code the transport answers a call with when its arguments fail the argument schema of the tool (docs/contracts.md, \"The stdio transport\", Invalid parameters and argument errors). It belongs to no tool and to no exchange: this schema describes well-formed requests only, so no tool's error accepts it, no example carries it, and nothing references this definition. It is defined here so that the code has one home in the contracts."
+    },
+    "search_limit_range": {
+      "minimum": 1,
+      "maximum": 100,
+      "description": "The range a search_skills limit must lie in for the call to succeed, both ends inclusive. The arguments definition does not enforce it, because a limit outside it is a well-formed request whose answer is the limit_out_of_range error."
+    },
+    "search_skills_arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query"],
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "default": 10,
+          "description": "Optional, default 10. A successful call has a limit between 1 and 100 inclusive (the exchange rule using search_limit_range says so); a limit outside that range is answered with the limit_out_of_range error."
+        }
+      }
+    },
+    "skill_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "description", "skill_bytes"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/skill_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "skill_bytes": {
+          "$ref": "#/$defs/non_negative_integer",
+          "description": "The size in bytes of the skill's SKILL.md."
+        }
+      }
+    },
+    "search_skills_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skills", "unavailable_skill_ids"],
+      "properties": {
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skill_summary"
+          },
+          "description": "The matching skills. The schema cannot say that there are no more of them than the limit asked for; Stage 1 tests that."
+        },
+        "unavailable_skill_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skill_id"
+          },
+          "description": "The ids of skills that cannot be served: a SKILL.md that could not be read or parsed, or that fails a rule of the library contract (docs/contracts.md, \"The library\"), and a skill directory that collides with another under the collision key. What the server does about a collision, an NFD directory or a path outside the skill_id grammar: docs/contracts.md, \"The library\". Required even when empty: it is how a skill that silently dropped out of the catalog becomes visible."
+        }
+      }
+    },
+    "search_skills_error": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/error"
+        },
+        {
+          "properties": {
+            "code": {
+              "anyOf": [
+                {
+                  "enum": ["limit_out_of_range"]
+                },
+                {
+                  "$ref": "#/$defs/server_error_code"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "description": "limit_out_of_range: limit is not between 1 and 100 inclusive. It is the only code of search_skills' own, besides those of server_error_code: a skill that cannot be parsed is reported in unavailable_skill_ids, not as an error. Which one is answered when several apply: the order in docs/contracts.md, \"The MCP surface\"."
+    },
+    "read_skill_mode": {
+      "enum": ["full", "outline", "auto"],
+      "default": "auto",
+      "description": "full returns the whole body; outline returns the headings; auto returns the outline for a body over the server's size threshold when the outline is strictly smaller, and the full body otherwise. The threshold is 4096 bytes of body, and a body over it that has no heading is returned in full (docs/contracts.md, \"The MCP surface\", Search, outline and resources). outline together with a section is an error."
+    },
+    "read_skill_arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skill_id"],
+      "properties": {
+        "skill_id": {
+          "$ref": "#/$defs/nonempty_string"
+        },
+        "mode": {
+          "$ref": "#/$defs/read_skill_mode"
+        },
+        "section": {
+          "$ref": "#/$defs/nonempty_string",
+          "description": "The heading of one Markdown section to return."
+        }
+      }
+    },
+    "resource_listing_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relative_path", "size_bytes"],
+      "properties": {
+        "relative_path": {
+          "$ref": "#/$defs/resource_relative_path"
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/non_negative_integer"
+        }
+      }
+    },
+    "read_skill_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "content", "skill_bytes", "unavailable_paths"],
+      "dependentRequired": {
+        "resources": ["hidden_test_files"],
+        "hidden_test_files": ["resources"]
+      },
+      "description": "resources and hidden_test_files travel together: both present or both absent (dependentRequired). The exchange rules say when: both are absent when the call gave a section, because a section read follows an outline that already listed the resources and repeating the listing charges the caller twice; both are present otherwise.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/skill_id",
+          "description": "The skill's id. The schema cannot say that it equals the id asked for; Stage 1 tests that."
+        },
+        "content": {
+          "type": "string"
+        },
+        "skill_bytes": {
+          "$ref": "#/$defs/non_negative_integer",
+          "description": "The size in bytes of the skill's SKILL.md."
+        },
+        "unavailable_paths": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/resource_relative_path"
+          },
+          "description": "Paths inside the skill that exist but could not be read, relative to the skill's directory: a file the listing could not stat or open, and a directory it could not list, which stands for everything it may hold. Always present, possibly empty: an unreadable file is otherwise indistinguishable from a file that is not there. A name no result can carry is never listed here; the server reports it on its error stream (docs/contracts.md, \"The MCP surface\", Search, outline and resources)."
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/resource_listing_entry"
+          },
+          "description": "The skill's files other than SKILL.md, without the test files counted in hidden_test_files, without any path that passes through a dotted component, and without an inner skill directory and everything below it: those belong to the inner skill. Only the servable tree is listed (docs/contracts.md, \"The MCP surface\", Search, outline and resources)."
+        },
+        "hidden_test_files": {
+          "$ref": "#/$defs/non_negative_integer",
+          "description": "The number of test files left out of the resources listing. Present even when 0, because 0 is information and absence would be ambiguous: it is how a caller knows the listing is not the whole directory."
+        },
+        "skill_root": {
+          "type": "string",
+          "description": "The skill's directory as an absolute path. Present only when the server was started with the opt-in flag that exposes absolute paths, and then always; the contract cannot know how the server was started, so this schema permits the field and does not require it. It is the one field in the whole surface allowed to carry an absolute path, and it exists so that a skill's own scripts can be run."
+        }
+      }
+    },
+    "read_skill_error": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/error"
+        },
+        {
+          "properties": {
+            "code": {
+              "anyOf": [
+                {
+                  "enum": ["unknown_skill", "unreadable_skill", "unknown_section", "outline_with_section"]
+                },
+                {
+                  "$ref": "#/$defs/server_error_code"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "description": "unknown_skill: no skill has that id. unreadable_skill: the skill may exist but cannot be served: its SKILL.md cannot be read or parsed, it fails a rule of the library contract (docs/contracts.md, \"The library\": encoding, size, front matter, a blank name or description), or its directory collides with another skill directory under the collision key, in which case the message names every colliding directory by its path relative to the library root, or its id lies at or below a directory that could not be listed, in which case the message says so and names no path. What the server does about a collision, an NFD directory or a path outside the skill_id grammar: docs/contracts.md, \"The library\". unknown_section: the skill has no section with the given heading, or more than one heading carries it, so that no one section is the one asked for; the message says which, and for an ambiguous heading how many carry it. outline_with_section: mode is outline and a section was given. And the codes of server_error_code. Which one is answered when several apply: the order in docs/contracts.md, \"The MCP surface\"."
+    },
+    "read_skill_resource_mode": {
+      "enum": ["full", "outline"],
+      "default": "full",
+      "description": "full returns the whole file; outline returns the headings of a Markdown file. There is no auto here. outline together with a section is an error."
+    },
+    "read_skill_resource_arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skill_id", "relative_path"],
+      "properties": {
+        "skill_id": {
+          "$ref": "#/$defs/nonempty_string"
+        },
+        "relative_path": {
+          "$ref": "#/$defs/nonempty_string"
+        },
+        "mode": {
+          "$ref": "#/$defs/read_skill_resource_mode"
+        },
+        "section": {
+          "$ref": "#/$defs/nonempty_string",
+          "description": "The heading of one Markdown section to return. Outline and section are available only for Markdown resources."
+        }
+      }
+    },
+    "read_skill_resource_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content"],
+      "description": "Only the content. The caller already knows which skill and path it asked for, and echoing them costs bytes on every call, which is the cost this tool exists to cut; additionalProperties is false so that an echo is refused.",
+      "properties": {
+        "content": {
+          "type": "string"
+        }
+      }
+    },
+    "read_skill_resource_error": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/error"
+        },
+        {
+          "properties": {
+            "code": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unknown_skill",
+                    "unreadable_skill",
+                    "unknown_section",
+                    "outline_with_section",
+                    "resource_outside_skill",
+                    "resource_not_a_file",
+                    "unknown_resource",
+                    "unreadable_resource",
+                    "resource_not_markdown"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/server_error_code"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "description": "unknown_skill: no skill has that id. unreadable_skill: the skill may exist but cannot be served: its SKILL.md cannot be read or parsed, it fails a rule of the library contract (docs/contracts.md, \"The library\": encoding, size, front matter, a blank name or description), or its directory collides with another skill directory under the collision key, in which case the message names every colliding directory by its path relative to the library root, or its id lies at or below a directory that could not be listed, in which case the message says so and names no path. What the server does about a collision, an NFD directory or a path outside the skill_id grammar: docs/contracts.md, \"The library\". unknown_section: the Markdown resource has no section with the given heading, or more than one heading carries it, so that no one section is the one asked for; the message says which, and for an ambiguous heading how many carry it. outline_with_section: mode is outline and a section was given. resource_outside_skill: relative_path is outside the servable tree: it resolves to somewhere outside the skill's directory, or passes through a dotted component, or is the skill's own SKILL.md (read with read_skill), or lies in an inner skill's directory, or names something no result can carry (docs/contracts.md, \"The MCP surface\", Search, outline and resources). resource_not_a_file: relative_path names something inside the skill that is not a file, such as a directory. unknown_resource: relative_path names nothing inside the skill. unreadable_resource: the file exists but cannot be read, is over the size limit of SKILL.md (docs/contracts.md, \"The library\", Size), or is not valid UTF-8; the message says which. resource_not_markdown: outline or a section was asked for on a file that is not Markdown. And the codes of server_error_code. Which one is answered when several apply: the order in docs/contracts.md, \"The MCP surface\"."
+    },
+    "rule_outline_with_section_is_an_error": {
+      "description": "mode outline together with a section is an error, not a combination: a call with both arguments cannot have a result.",
+      "if": {
+        "required": ["arguments"],
+        "properties": {
+          "arguments": {
+            "type": "object",
+            "required": ["mode", "section"],
+            "properties": {
+              "mode": {
+                "const": "outline"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": ["error"]
+      }
+    },
+    "rule_outline_with_section_error_needs_both": {
+      "description": "The outline_with_section error is raised only for a call that gave mode outline and a section. Like every condition that reads error, it applies only when result is absent: an exchange with both is refused once, by the exactly-one oneOf.",
+      "if": {
+        "not": {
+          "required": ["result"]
+        },
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "outline_with_section"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "arguments": {
+            "required": ["mode", "section"],
+            "properties": {
+              "mode": {
+                "const": "outline"
+              }
+            }
+          }
+        }
+      }
+    },
+    "rule_unknown_section_error_needs_a_section": {
+      "description": "The unknown_section error is raised only for a call that gave a section. Applies only when result is absent, like every condition that reads error.",
+      "if": {
+        "not": {
+          "required": ["result"]
+        },
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code"],
+            "properties": {
+              "code": {
+                "const": "unknown_section"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "arguments": {
+            "required": ["section"]
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "tool": {
+      "enum": ["search_skills", "read_skill", "read_skill_resource"],
+      "description": "The three tools are the whole surface. Adding one is a breaking change to this contract."
+    },
+    "arguments": {
+      "description": "What the caller sent. Its shape is selected by tool."
+    },
+    "result": {
+      "description": "The successful answer. Its shape is selected by tool. Exactly one of result and error is present."
+    },
+    "error": {
+      "description": "The failed answer, {code, message}. Its closed set of codes is selected by tool. Exactly one of result and error is present."
+    }
+  },
+  "allOf": [
+    {
+      "description": "Every rule below reads the exchange's members, and required, properties and not all treat a non-object instance as vacuously satisfied. Without this outer guard, a top-level value that is not an object (already refused by the 'type' keyword above) also trips the oneOf and the per-tool rules and produces spurious extra errors. The guard prevents those; it has no error of its own.",
+      "if": {
+        "type": "object"
+      },
+      "then": {
+        "oneOf": [
+          {
+            "required": ["result"]
+          },
+          {
+            "required": ["error"]
+          }
+        ],
+        "allOf": [
+          {
+            "description": "search_skills. A successful call has a limit in range; the limit_out_of_range error is raised only for a limit outside it.",
+            "if": {
+              "properties": {
+                "tool": {
+                  "const": "search_skills"
+                }
+              },
+              "required": ["tool"]
+            },
+            "then": {
+              "properties": {
+                "arguments": {
+                  "$ref": "#/$defs/search_skills_arguments"
+                },
+                "result": {
+                  "$ref": "#/$defs/search_skills_result"
+                },
+                "error": {
+                  "$ref": "#/$defs/search_skills_error"
+                }
+              },
+              "allOf": [
+                {
+                  "description": "A result means the call succeeded, so its limit, if given, was in range. Applies only when error is absent: an exchange with both is refused once, by the exactly-one oneOf.",
+                  "if": {
+                    "required": ["result"],
+                    "not": {
+                      "required": ["error"]
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "arguments": {
+                        "properties": {
+                          "limit": {
+                            "$ref": "#/$defs/search_limit_range"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "description": "The limit_out_of_range error is raised only for a call that gave a limit outside the range. Applies only when result is absent.",
+                  "if": {
+                    "not": {
+                      "required": ["result"]
+                    },
+                    "required": ["error"],
+                    "properties": {
+                      "error": {
+                        "type": "object",
+                        "required": ["code"],
+                        "properties": {
+                          "code": {
+                            "const": "limit_out_of_range"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "arguments": {
+                        "required": ["limit"],
+                        "properties": {
+                          "limit": {
+                            "not": {
+                              "$ref": "#/$defs/search_limit_range"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "description": "read_skill. With a section, the result carries neither resources nor hidden_test_files; without one, it carries both (the result definition ties the two together).",
+            "if": {
+              "properties": {
+                "tool": {
+                  "const": "read_skill"
+                }
+              },
+              "required": ["tool"]
+            },
+            "then": {
+              "properties": {
+                "arguments": {
+                  "$ref": "#/$defs/read_skill_arguments"
+                },
+                "result": {
+                  "$ref": "#/$defs/read_skill_result"
+                },
+                "error": {
+                  "$ref": "#/$defs/read_skill_error"
+                }
+              },
+              "allOf": [
+                {
+                  "$ref": "#/$defs/rule_outline_with_section_is_an_error"
+                },
+                {
+                  "$ref": "#/$defs/rule_outline_with_section_error_needs_both"
+                },
+                {
+                  "$ref": "#/$defs/rule_unknown_section_error_needs_a_section"
+                },
+                {
+                  "description": "A section read follows an outline that already listed the resources, so a result for a call that gave a section has no resources and no hidden_test_files. Only resources is tested here: the result definition's dependentRequired refuses hidden_test_files without resources, so the two cannot come apart. The 'type': 'object' inside the not keeps a result that is not an object (already refused by its own definition) from also tripping this rule, because required is vacuously satisfied by a non-object. Applies only when error is absent.",
+                  "if": {
+                    "not": {
+                      "required": ["error"]
+                    },
+                    "required": ["result", "arguments"],
+                    "properties": {
+                      "arguments": {
+                        "type": "object",
+                        "required": ["section"]
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "result": {
+                        "not": {
+                          "type": "object",
+                          "required": ["resources"]
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "description": "A result for a call that gave no section lists the resources and the number of hidden test files. The result definition's dependentRequired makes one imply the other, so this rule only has to refuse a result with neither. Applies only when error is absent.",
+                  "if": {
+                    "not": {
+                      "required": ["error"]
+                    },
+                    "required": ["result", "arguments"],
+                    "properties": {
+                      "arguments": {
+                        "not": {
+                          "required": ["section"]
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "result": {
+                        "anyOf": [
+                          {
+                            "required": ["resources"]
+                          },
+                          {
+                            "required": ["hidden_test_files"]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "description": "read_skill_resource. Outline and section are available only for Markdown resources.",
+            "if": {
+              "properties": {
+                "tool": {
+                  "const": "read_skill_resource"
+                }
+              },
+              "required": ["tool"]
+            },
+            "then": {
+              "properties": {
+                "arguments": {
+                  "$ref": "#/$defs/read_skill_resource_arguments"
+                },
+                "result": {
+                  "$ref": "#/$defs/read_skill_resource_result"
+                },
+                "error": {
+                  "$ref": "#/$defs/read_skill_resource_error"
+                }
+              },
+              "allOf": [
+                {
+                  "$ref": "#/$defs/rule_outline_with_section_is_an_error"
+                },
+                {
+                  "$ref": "#/$defs/rule_outline_with_section_error_needs_both"
+                },
+                {
+                  "$ref": "#/$defs/rule_unknown_section_error_needs_a_section"
+                },
+                {
+                  "description": "The resource_not_markdown error is raised only for a call that asked for outline or for a section. Whether a file is Markdown is the server's judgment; the schema cannot make it. Applies only when result is absent.",
+                  "if": {
+                    "not": {
+                      "required": ["result"]
+                    },
+                    "required": ["error"],
+                    "properties": {
+                      "error": {
+                        "type": "object",
+                        "required": ["code"],
+                        "properties": {
+                          "code": {
+                            "const": "resource_not_markdown"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "arguments": {
+                        "anyOf": [
+                          {
+                            "required": ["section"]
+                          },
+                          {
+                            "required": ["mode"],
+                            "properties": {
+                              "mode": {
+                                "const": "outline"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

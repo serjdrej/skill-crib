@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "language": "ja",
+  "script": "Jpan",
+  "min_stem_length": 2,
+  "stopwords": [],
+  "stems": {},
+  "synonyms": {
+    "漢字": [
+      "kanji"
+    ],
+    "ひらがな": [
+      "hiragana"
+    ],
+    "カタカナ": [
+      "katakana"
+    ],
+    "検索ツール": [
+      "search tool"
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "tool": "search_skills",
+  "arguments": {
+    "query": "example",
+    "limit": 0
+  },
+  "error": {
+    "code": "limit_out_of_range",
+    "message": ""
+  }
+}

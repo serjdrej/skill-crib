@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "tool": "search_skills",
+  "arguments": {
+    "query": "example"
+  },
+  "error": {
+    "code": "internal_error",
+    "message": "the server failed while handling this call; report it with the server's version"
+  }
+}

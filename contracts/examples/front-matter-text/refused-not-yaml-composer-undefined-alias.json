@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6IGEKZGVzY3JpcHRpb246IGIKbWV0YWRhdGE6ICptaXNzaW5nCi0tLQpCb2R5Cg==",
+  "reason": "skill-md.not-yaml",
+  "message": "the front matter uses an anchor or alias that YAML cannot resolve (line 4, column 11)"
+}

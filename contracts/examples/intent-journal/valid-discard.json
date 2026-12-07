@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "operation": "build",
+  "discard": true,
+  "operation_id": "1234567812344abc8def123456789abc",
+  "source": "example",
+  "destination": "upstream/example",
+  "manifest_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "previous_lock_entry_sha256": "f7984761fb93f304cf403248e19055605ddb6ceae7ea2a775810299e21a9b801",
+  "expected_lock_entry_sha256": "4caaa60d36efdbb65d0bda8ff9095981c22ad559460f57beb8896172cb4875a0",
+  "phase": "writing",
+  "planned_writes": [
+    {
+      "path": "example/SKILL.md",
+      "action": "replace",
+      "expected_before": {
+        "mode": "100644",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected_after": {
+        "mode": "100644",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  ],
+  "created_directories": [],
+  "before_images": [
+    {
+      "path": "example/SKILL.md",
+      "mode": "100644",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

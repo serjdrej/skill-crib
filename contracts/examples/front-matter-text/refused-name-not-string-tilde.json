@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6IH4KZGVzY3JpcHRpb246IGQKLS0tCkJvZHkK",
+  "reason": "front-matter.name-not-string",
+  "message": "YAML read the value of name as an empty value; put it in quotes to make it text"
+}

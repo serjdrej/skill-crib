@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "example",
+      "url": "https://example.test/first.git",
+      "source_path": ".",
+      "destination": "upstream/first",
+      "tool_version": "0.1.0",
+      "provenance": "adopted",
+      "imported_skill_count": 0,
+      "owned_paths": [],
+      "excluded_skills": [],
+      "dangling_references": [],
+      "omitted_paths": []
+    },
+    {
+      "id": "example",
+      "url": "https://example.test/second.git",
+      "source_path": ".",
+      "destination": "upstream/second",
+      "tool_version": "0.1.0",
+      "provenance": "adopted",
+      "imported_skill_count": 0,
+      "owned_paths": [],
+      "excluded_skills": [],
+      "dangling_references": [],
+      "omitted_paths": []
+    }
+  ]
+}

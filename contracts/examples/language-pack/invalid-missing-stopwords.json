@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "language": "ru",
+  "script": "Cyrl",
+  "min_stem_length": 3,
+  "stems": {
+    "ование": "",
+    "ами": "а",
+    "ий": "ий"
+  },
+  "synonyms": {
+    "поиск": [
+      "search",
+      "lookup"
+    ],
+    "файл": [
+      "file"
+    ]
+  }
+}

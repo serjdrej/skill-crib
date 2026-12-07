@@ -1,0 +1,84 @@
+{
+  "search_skills": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "query"
+    ],
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "Words that describe the skill you are looking for: a topic, a task or a domain. Search matches skill names and descriptions. A current index also matches aliases and skill body content."
+      },
+      "limit": {
+        "type": "integer",
+        "default": 10,
+        "description": "The most skills to return: a whole number from 1 to 100. Default 10. A number outside that range is refused."
+      }
+    }
+  },
+  "read_skill": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "skill_id"
+    ],
+    "properties": {
+      "skill_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The id of the skill, exactly as search_skills returned it: the skill's directory relative to the library root, for example skills/example-skill."
+      },
+      "mode": {
+        "enum": [
+          "full",
+          "outline",
+          "auto"
+        ],
+        "default": "auto",
+        "description": "How much of the skill to return. full: the whole body. outline: only the headings, to find the section you need. auto (the default): the outline when the body is over 4096 bytes, has headings, and the framed outline is strictly smaller than the body in UTF-8 bytes, the whole body otherwise. outline cannot be combined with section."
+      },
+      "section": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The heading of one section of the skill to return, as the outline lists it. Cannot be combined with mode outline."
+      }
+    }
+  },
+  "read_skill_resource": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "skill_id",
+      "relative_path"
+    ],
+    "properties": {
+      "skill_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The id of the skill that holds the file, exactly as search_skills returned it, for example skills/example-skill."
+      },
+      "relative_path": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The file to read, as a path inside the skill's directory, written with forward slashes, for example reference/guide.md. A path that leaves the skill's directory is refused."
+      },
+      "mode": {
+        "enum": [
+          "full",
+          "outline"
+        ],
+        "default": "full",
+        "description": "full (the default) returns the whole file. outline returns the headings of a Markdown file. outline cannot be combined with section."
+      },
+      "section": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The heading of one section of a Markdown file to return, as its outline lists it. Only for Markdown files; cannot be combined with mode outline."
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "example-skill",
+      "url": "https://github.com/example/example-skill.git",
+      "source_path": "C:/Windows",
+      "destination": "upstream/example"
+    }
+  ]
+}

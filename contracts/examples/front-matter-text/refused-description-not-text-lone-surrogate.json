@@ -1,0 +1,5 @@
+{
+  "text_base64": "LS0tCm5hbWU6IGEKZGVzY3JpcHRpb246ICJ4XHVERkZGeSIKLS0tCkJvZHkK",
+  "reason": "front-matter.description-not-text",
+  "message": "The value of description holds a code point of category Cs, which is not text"
+}

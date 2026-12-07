@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "tool": "search_skills",
+  "arguments": {
+    "query": "example",
+    "limit": 1
+  },
+  "result": {
+    "skills": [
+      {
+        "id": "skills/upstream/example-skill",
+        "name": "example-skill",
+        "description": "An example skill.",
+        "skill_bytes": 4096
+      },
+      {
+        "id": "skills/upstream/second",
+        "name": "second",
+        "description": "d",
+        "skill_bytes": 1
+      }
+    ],
+    "unavailable_skill_ids": []
+  }
+}

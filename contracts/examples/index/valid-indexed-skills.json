@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "library_key": "skills-9f0fc3e539d7f065",
+  "built_at": "2026-11-23T00:00:00Z",
+  "tool_version": "0.0.0",
+  "aliases_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "lexicons": [
+    {
+      "language": "ru",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "skills": {
+    "examples/café": {
+      "skill_md_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "terms": {
+        "name": {"coffee": 1},
+        "description": {"brew": 1, "coffee": 1},
+        "body": {"coffee": 2, "filter": 1},
+        "aliases": {"pour": 1, "over": 1}
+      }
+    }
+  }
+}

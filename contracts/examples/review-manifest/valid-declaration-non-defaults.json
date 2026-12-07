@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "manifest_id": "a3c71c92e0cec295ea934665b3c32c114fc1f64906b533df35e54fb65f823aa9",
+  "source": "dotted-source",
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "copy_policy_revision": "policy-v3",
+  "destination": "upstream/dotted-source",
+  "declaration": {
+    "url": "https://example.test/dotted.git",
+    "ref": "v1.2.0",
+    "source_path": ".claude/skills",
+    "exclude": [
+      ".claude/skills/drafts"
+    ],
+    "dotted_source_path": true
+  },
+  "entries": [
+    {
+      "path": ".claude/skills/example/SKILL.md",
+      "mode": "100644",
+      "size": 28,
+      "sha256": "bca64f3ff919ce2d4c0797c0911aadc1c31391413655e2bae8bc8702be71d800",
+      "matched": []
+    }
+  ],
+  "selection": {
+    "imported": [
+      ".claude/skills/example/SKILL.md"
+    ],
+    "omitted": []
+  }
+}

@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 dist/
 .sdd/
+/.dev/
 .uv-cache/
 .uv-tmp/
 pytest-cache-files-*/

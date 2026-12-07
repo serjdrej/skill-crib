@@ -370,7 +370,12 @@ def _inspect_review(paths: state.LibraryState, report: Report, *, unfinished: bo
 
 
 def _inspect_index(
-    paths: state.LibraryState, library: Path, packs: lexicon.LexiconSet, report: Report,
+    paths: state.LibraryState,
+    library: Path,
+    packs: lexicon.LexiconSet,
+    report: Report,
+    *,
+    aliases_path: Path | None = None,
 ) -> None:
     try:
         snapshot = catalog.scan(library, include_digests=True)
@@ -381,8 +386,11 @@ def _inspect_index(
         for line in snapshot.diagnostics:
             report.issue(f"{paths.key}: {line}")
     try:
-        paths.check_paths(paths.aliases_path)
-        index.read_aliases(paths.aliases_path)
+        if aliases_path is None:
+            paths.check_paths(paths.aliases_path)
+            index.read_aliases(paths.aliases_path)
+        else:
+            index.read_aliases(aliases_path, required=True)
     except index.AliasesInvalid as error:
         report.input_errors.append(f"{paths.key}: aliases-invalid: aliases.json: {error.reason}")
     try:
@@ -392,7 +400,7 @@ def _inspect_index(
         return
     if document is None:
         report.issue(f"{paths.key}: index-missing: index.json")
-    elif not search.index_inputs_match(paths, document, packs) or (
+    elif not search.index_inputs_match(paths, document, packs, aliases_path=aliases_path) or (
         snapshot is not None
         and len(search.fresh_index_records(snapshot, document)) != len(document["skills"].keys() | snapshot.skills.keys())
     ):
@@ -540,15 +548,21 @@ def _prune_orphan(
 
 
 def _inspect_library(
-    paths: state.LibraryState, library: Path | None, packs: lexicon.LexiconSet, report: Report,
-    *, prune: bool, orphan: state.LibraryRecord | None = None,
+    paths: state.LibraryState,
+    library: Path | None,
+    packs: lexicon.LexiconSet,
+    report: Report,
+    *,
+    prune: bool,
+    orphan: state.LibraryRecord | None = None,
+    aliases_path: Path | None = None,
 ) -> None:
     label = paths.key
     try:
         paths.check_paths(paths.library_dir.parent, paths.library_dir / "library.lock")
         exists = fetcher._check_state_paths(paths, paths.library_dir)
         if library is not None:
-            _inspect_index(paths, library, packs, report)
+            _inspect_index(paths, library, packs, report, aliases_path=aliases_path)
     except state.StateError as error:
         report.issue(f"{label}: {error.message}")
         return
@@ -661,7 +675,15 @@ def _prune_pending(root: Path, report: Report) -> None:
         report.issue("libraries: cannot update pending prune records")
 
 
-def inspect(library: str | None, selections: list[str], *, prune: bool) -> Report:
+def inspect(
+    library: str | None,
+    selections: list[str],
+    *,
+    prune: bool,
+    aliases_path: Path | None = None,
+) -> Report:
+    if aliases_path is not None and library is None:
+        raise ValueError("--aliases requires --library")
     report = Report()
     if library is not None:
         paths = state.LibraryState(library)
@@ -670,7 +692,7 @@ def inspect(library: str | None, selections: list[str], *, prune: bool) -> Repor
         paths.read_config()
         if prune:
             _read_pending(paths.root)
-        _inspect_library(paths, Path(library), packs, report, prune=prune)
+        _inspect_library(paths, Path(library), packs, report, prune=prune, aliases_path=aliases_path)
         return report
 
     root = state.resolve_state_root()

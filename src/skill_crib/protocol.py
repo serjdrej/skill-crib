@@ -15,6 +15,7 @@ written, and a request with a usable id always gets an answer that keeps that id
 
 import json
 import re
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO, TextIO
@@ -46,6 +47,35 @@ INSTRUCTIONS = (
     "to a skill are listed under resources; read one with read_skill_resource. "
     "Nothing here writes to the library or runs a file."
 )
+
+MAX_INSTRUCTIONS_NOTE_CHARS = 300
+
+
+def validate_instructions_note(note: str) -> str:
+    """Validate one single-line operator note and return its stripped form."""
+    if not isinstance(note, str):
+        raise ValueError("instructions note must be a string")
+    if any(
+        unicodedata.category(character).startswith("C") or unicodedata.category(character) in {"Zl", "Zp"}
+        for character in note
+    ):
+        raise ValueError("instructions note contains a forbidden control character")
+    cleaned = note.strip()
+    if not 1 <= len(cleaned) <= MAX_INSTRUCTIONS_NOTE_CHARS:
+        raise ValueError("instructions note must be nonempty and at most 300 characters")
+    return cleaned
+
+
+def build_instructions(
+    scopes: tuple[str, ...] | None = None, instructions_note: str | None = None
+) -> str:
+    """Compose the handshake instructions without changing the base text."""
+    parts = [INSTRUCTIONS]
+    if scopes:
+        parts.append(f"Active scopes: {', '.join(scopes)}.")
+    if instructions_note is not None:
+        parts.append(validate_instructions_note(instructions_note))
+    return " ".join(parts)
 
 _K_VERSION = "io.modelcontextprotocol/protocolVersion"
 _K_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
@@ -228,11 +258,15 @@ class _Session:
         root: Path,
         expose_skill_root: bool,
         search_session: search.SearchSession | None = None,
+        scopes: tuple[str, ...] | None = None,
+        instructions_note: str | None = None,
     ) -> None:
         self.stderr = stderr
         self.root = root
         self.expose_skill_root = expose_skill_root
         self.search_session = search_session if search_session is not None else search.SearchSession()
+        self.scopes = scopes
+        self.instructions = build_instructions(scopes, instructions_note)
         self.negotiated: str | None = None  # the legacy version an `initialize` negotiated
 
     # -- stderr ------------------------------------------------------------
@@ -392,7 +426,7 @@ class _Session:
                 "protocolVersion": version,
                 "capabilities": _CAPABILITIES,
                 "serverInfo": SERVER_INFO,
-                "instructions": INSTRUCTIONS,
+                "instructions": self.instructions,
             },
         )
 
@@ -441,7 +475,7 @@ class _Session:
                     {
                         "supportedVersions": [MODERN_VERSION],
                         "capabilities": _CAPABILITIES,
-                        "instructions": INSTRUCTIONS,
+                        "instructions": self.instructions,
                         **_CACHE_HINTS,
                     }
                 ),
@@ -449,14 +483,27 @@ class _Session:
         if method == "tools/list":
             # "Listing the tools": exactly `tools.TOOL_DEFINITIONS`, one page.
             def listing() -> dict:
-                if version == "2024-11-05":
-                    projected = [
-                        {k: v for k, v in tool.items() if k != "annotations"}
-                        if isinstance(tool, dict) else tool
-                        for tool in tools.TOOL_DEFINITIONS
-                    ]
+                if self.scopes is None:
+                    if version == "2024-11-05":
+                        projected = [
+                            {k: v for k, v in tool.items() if k != "annotations"}
+                            if isinstance(tool, dict) else tool
+                            for tool in tools.TOOL_DEFINITIONS
+                        ]
+                    else:
+                        projected = list(tools.TOOL_DEFINITIONS)
                 else:
-                    projected = list(tools.TOOL_DEFINITIONS)
+                    projected = []
+                    for tool in tools.TOOL_DEFINITIONS:
+                        if not isinstance(tool, dict):
+                            projected.append(tool)
+                            continue
+                        item = dict(tool)
+                        if item.get("name") == "search_skills" and isinstance(item.get("description"), str):
+                            item["description"] += f" Active scopes: {', '.join(self.scopes)}."
+                        if version == "2024-11-05":
+                            item.pop("annotations", None)
+                        projected.append(item)
                 body = {"tools": projected}
                 return _modern({**body, **_CACHE_HINTS}) if modern else body
 
@@ -473,10 +520,15 @@ class _Session:
         if name not in _TOOL_NAMES:
             return _rpc_error(ctx, _INVALID_PARAMS, tools.UNKNOWN_TOOL_MESSAGE)
         try:
-            outcome = tools.call_tool(
-                name, arguments, root=self.root, expose_skill_root=self.expose_skill_root, log_line=self.log_line,
-                search_session=self.search_session,
-            )
+            options = {
+                "root": self.root,
+                "expose_skill_root": self.expose_skill_root,
+                "log_line": self.log_line,
+                "search_session": self.search_session,
+            }
+            if self.scopes is not None:
+                options["scopes"] = self.scopes
+            outcome = tools.call_tool(name, arguments, **options)
         except tools.InvalidParams:
             if version not in _ARGUMENT_ERROR_IS_TOOL_ERROR:
                 return _rpc_error(ctx, _INVALID_PARAMS, tools.INVALID_PARAMS_MESSAGE)
@@ -516,6 +568,8 @@ def serve_stdio(
     root: Path,
     expose_skill_root: bool,
     search_session: search.SearchSession | None = None,
+    scopes: tuple[str, ...] | None = None,
+    instructions_note: str | None = None,
 ) -> bool:
     """Serve until the end of `stdin`.  Each reply is a whole line, written in one `write` call
     where the stream takes it whole (more only when a raw stream takes less), then flushed;
@@ -523,7 +577,7 @@ def serve_stdio(
 
     Returns True when the input ended, and False when `stdout` stopped accepting bytes (one
     fixed line on `stderr` says so); the caller maps the second to its exit code."""
-    session = _Session(stderr, root, expose_skill_root, search_session)
+    session = _Session(stderr, root, expose_skill_root, search_session, scopes=scopes, instructions_note=instructions_note)
     while True:
         raw = stdin.readline()
         if not raw:

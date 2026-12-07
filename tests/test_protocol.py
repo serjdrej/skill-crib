@@ -118,13 +118,13 @@ def line_of(item) -> bytes:
     return json.dumps(item).encode("utf-8")  # ASCII: a surrogate becomes its six-character escape
 
 
-def run(items, *, root: Path | None = None, expose: bool = False, allow_null_constant: bool = False) -> Run:
+def run(items, *, root: Path | None = None, expose: bool = False, allow_null_constant: bool = False, **options) -> Run:
     """Feed the items, one per line, and return what the server wrote.  Across every test in
     this file, no line answering a request that had an id may be the null-id constant."""
     stdin = io.BytesIO(b"".join(line_of(item) + b"\n" for item in items))
     sink = Sink()
     stderr = io.StringIO()
-    protocol.serve_stdio(stdin, sink, stderr, root=root or Path("no-such-library"), expose_skill_root=expose)
+    protocol.serve_stdio(stdin, sink, stderr, root=root or Path("no-such-library"), expose_skill_root=expose, **options)
     result = Run(sink, stderr.getvalue())
     for write in result.writes:
         assert write.endswith(b"\n") and write.count(b"\n") == 1, write
@@ -1598,3 +1598,52 @@ def test_the_unrepresentable_line_goes_to_the_stderr_the_server_was_given(tmp_pa
     assert str(tmp_path) not in out.stderr and tmp_path.as_posix() not in out.stderr
     assert capsys.readouterr().err == ""
     resources._reported.clear()
+
+
+def test_dynamic_instructions_are_in_both_handshakes_and_the_base_text_is_exact(tmp_path):
+    assert len(protocol.INSTRUCTIONS) == 461
+    assert protocol.build_instructions() == protocol.INSTRUCTIONS
+    scopes = ("core", "shared/tool")
+    note = "Operator note"
+    legacy = run([initialize()], scopes=scopes, instructions_note=note)
+    expected = protocol.INSTRUCTIONS + " Active scopes: core, shared/tool. Operator note"
+    assert expect_result(legacy.replies[-1], 0)["instructions"] == expected
+    modern_out = run([modern("server/discover")], scopes=scopes, instructions_note=note)
+    assert expect_result(modern_out.replies[-1], 1)["instructions"] == expected
+    plain = run([initialize()])
+    assert expect_result(plain.replies[-1], 0)["instructions"] == protocol.INSTRUCTIONS
+
+
+@pytest.mark.parametrize("version", ALL_VERSIONS, ids=str)
+def test_scoped_tools_list_suffix_is_per_response_and_never_mutates_the_shared_definitions(version):
+    before = json.loads(json.dumps(tools.TOOL_DEFINITIONS))
+    out = run(as_version(version, "tools/list"), scopes=("core", "shared/tool"))
+    advertised = expect_result(out.replies[-1], 1)["tools"]
+    search_tool = next(tool for tool in advertised if tool["name"] == "search_skills")
+    assert search_tool["description"].endswith(" Active scopes: core, shared/tool.")
+    assert len(advertised) == 3
+    if version == "2024-11-05":
+        assert all("annotations" not in tool for tool in advertised)
+    else:
+        assert all("annotations" in tool for tool in advertised)
+    assert json.loads(json.dumps(tools.TOOL_DEFINITIONS)) == before
+    unscoped = run(as_version(version, "tools/list"))
+    plain_search = next(tool for tool in unscoped.replies[-1]["result"]["tools"] if tool["name"] == "search_skills")
+    assert "Active scopes:" not in plain_search["description"]
+
+
+@pytest.mark.parametrize(
+    "note",
+    ["", "   ", "x" * 301, "two\nlines", "tab\there", "control\x01", "\ud800", "bidi\u202e"],
+    ids=["empty", "space", "long", "newline", "tab", "control", "surrogate", "bidi"],
+)
+def test_instructions_note_rejects_forbidden_text(note):
+    with pytest.raises(ValueError):
+        protocol.validate_instructions_note(note)
+
+
+def test_instructions_note_strips_edges_and_accepts_300_characters():
+    assert protocol.validate_instructions_note("  operator note  ") == "operator note"
+    assert protocol.validate_instructions_note("x" * 300) == "x" * 300
+    with pytest.raises(ValueError):
+        protocol.validate_instructions_note(None)

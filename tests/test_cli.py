@@ -2150,6 +2150,10 @@ def test_the_built_wheel_declares_only_pyyaml_and_serves(tmp_path):
         metadata = next(archive.read(name).decode("utf-8") for name in members if name.endswith(".dist-info/METADATA"))
         entry_points = next(archive.read(name).decode("utf-8") for name in members if name.endswith(".dist-info/entry_points.txt"))
     assert f"Version: {skill_crib.__version__}" in metadata.splitlines()
+    lines = metadata.splitlines()
+    assert "License-Expression: MIT" in lines
+    assert "License-File: LICENSE" in lines
+    assert not any(line.startswith("Classifier: License :: OSI Approved") for line in lines)
     # Task 1, I1: what the editable install hides, the wheel must carry.
     for member in (
         "skill_crib/LICENSE-UNICODE.txt", "skill_crib/unicode_scripts.py", "skill_crib/rules.py",
@@ -2171,6 +2175,11 @@ def test_the_built_wheel_declares_only_pyyaml_and_serves(tmp_path):
     python = venv / ("Scripts" if os.name == "nt" else "bin") / ("python.exe" if os.name == "nt" else "python")
     run_tool(uv, "pip", "install", "--python", str(python), str(wheel), cwd=tmp_path)  # the installer may use the network
     command = python.parent / ("skill-crib.exe" if os.name == "nt" else "skill-crib")
+    versioned = subprocess.run(
+        [str(command), "--version"], capture_output=True, cwd=tmp_path, env=clean_environment(), timeout=60
+    )
+    assert versioned.returncode == 0
+    assert versioned.stdout == b"skill-crib 0.2.1" + bytes([10])
     library = make_library(tmp_path / "library")
     done = subprocess.run(
         [str(command), "serve", "--library", str(library)],
@@ -2232,3 +2241,173 @@ def test_the_built_wheel_declares_only_pyyaml_and_serves(tmp_path):
     )
     assert wheel_check.returncode == 3, (wheel_check.stdout, wheel_check.stderr)
     assert "not-imported: source alpha" in wheel_check.stdout
+
+
+def test_version_prints_exactly_and_exits_zero(monkeypatch):
+    stdout = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", stdout)
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+    assert cli.main(["--version"]) == 0
+    assert stdout.getvalue() == "skill-crib 0.2.1\n"
+
+
+def test_version_reports_lost_stdout_as_host_failure(monkeypatch):
+    class Lost:
+        def write(self, text):
+            raise OSError("closed")
+        def flush(self):
+            raise OSError("closed")
+        def fileno(self):
+            raise OSError("closed")
+
+    monkeypatch.setattr(sys, "stdout", Lost())
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+    assert cli.main(["--version"]) == 4
+
+
+def test_serve_rejects_invalid_scope_aliases_and_instructions_note_before_start(monkeypatch, library, tmp_path):
+    for argv, line in (
+        (["serve", "--library", str(library), "--scope", "core/"], "skill-crib: serve: invalid --scope\n"),
+        (["serve", "--library", str(library), "--aliases", ""], "skill-crib: serve: invalid --aliases\n"),
+        (["serve", "--library", str(library), "--instructions-note", "two\nlines"], "skill-crib: serve: invalid --instructions-note\n"),
+    ):
+        out = call_main(monkeypatch, argv)
+        assert out.code == 1
+        assert out.stdout == b""
+        assert out.stderr == line
+        assert str(tmp_path) not in out.stderr
+
+
+def test_index_explicit_aliases_replace_the_state_file_and_missing_input_is_invalid(monkeypatch, index_library, tmp_path):
+    library, paths = index_library
+    paths.aliases_path.parent.mkdir(parents=True, exist_ok=True)
+    paths.aliases_path.write_text(
+        '{"schema_version":1,"aliases":{"alpha":["stateonly"]}}', encoding="utf-8"
+    )
+    external = tmp_path / "aliases.json"
+    external.write_text('{"schema_version":1,"aliases":{"alpha":["externalonly"]}}', encoding="utf-8")
+    assert call_index(monkeypatch, library, "--aliases", str(external)).code == 0
+    document = json.loads(paths.index_path.read_bytes())
+    assert document["skills"]["alpha"]["terms"]["aliases"] == {"externalonly": 1}
+    assert document["aliases_sha256"] == hashlib.sha256(external.read_bytes()).hexdigest()
+    previous = paths.index_path.read_bytes()
+    external.unlink()
+    out = call_index(monkeypatch, library, "--aliases", str(external))
+    assert out.code == 1
+    assert out.stderr == "skill-crib: aliases-invalid: aliases.json: is missing\n"
+    assert paths.index_path.read_bytes() == previous
+
+
+def test_eval_validates_explicit_aliases_even_without_the_index(index_library, eval_queries, capsys, tmp_path):
+    library, _ = index_library
+    missing = tmp_path / "missing-aliases.json"
+    assert call_eval(capsys, library, eval_queries, "--no-index", "--aliases", str(missing)) == (
+        1,
+        "",
+        "skill-crib: aliases-invalid: aliases.json: is missing\n",
+    )
+
+
+def test_eval_rejects_invalid_scope_without_a_path(index_library, eval_queries, capsys, tmp_path):
+    library, _ = index_library
+    assert call_eval(capsys, library, eval_queries, "--scope", "core/") == (
+        1,
+        "",
+        "skill-crib: eval: invalid --scope\n",
+    )
+
+
+def test_doctor_aliases_requires_a_library(capsys, tmp_path):
+    assert cli.main(["doctor", "--aliases", str(tmp_path / "aliases.json")]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert out.err == "skill-crib: doctor: --aliases requires --library\n"
+
+
+def test_doctor_explicit_aliases_inside_the_library_is_healthy_then_stale_or_invalid(monkeypatch, index_library, capsys):
+    library, paths = index_library
+    external = library / "aliases.json"
+    external.write_text(
+        '{"schema_version":1,"aliases":{"alpha":["externalonly"]}}', encoding="utf-8"
+    )
+    assert cli.main(["index", "--library", str(library), "--aliases", str(external)]) == 0
+    capsys.readouterr()
+
+    argv = ["doctor", "--library", str(library), "--aliases", str(external)]
+    assert cli.main(argv) == 0
+    healthy = capsys.readouterr()
+    assert healthy.err == ""
+    assert "healthy" in healthy.out
+
+    external.write_bytes(external.read_bytes() + bytes([10]))
+    assert cli.main(argv) == 5
+    stale = capsys.readouterr()
+    assert "index-stale" in stale.out
+
+    external.unlink()
+    assert cli.main(argv) == 1
+    missing = capsys.readouterr()
+    assert missing.err.endswith(": aliases-invalid: aliases.json: is missing" + chr(10))
+
+    external.write_text("{", encoding="utf-8")
+    assert cli.main(argv) == 1
+    broken = capsys.readouterr()
+    assert broken.err.endswith(": aliases-invalid: aliases.json: is not valid JSON" + chr(10))
+    assert paths.root.exists()
+
+
+def test_serve_explicit_aliases_matches_and_missing_or_broken_files_fall_back_live(monkeypatch, index_library):
+    library, _paths = index_library
+    external = library / "aliases.json"
+    external.write_text(
+        '{"schema_version":1,"aliases":{"alpha":["externalonly"]}}', encoding="utf-8"
+    )
+    assert call_index(monkeypatch, library, "--aliases", str(external)).code == 0
+
+    argv = ["serve", "--library", str(library), "--aliases", str(external)]
+    out = call_main(monkeypatch, argv, lines_of(INITIALIZE, search_call(1, "externalonly")))
+    assert out.code == 0
+    assert tool_object(out.replies[1])["skills"][0]["id"] == "alpha"
+    assert not any("aliases-invalid" in line for line in out.stderr.splitlines())
+
+    external.unlink()
+    out = call_main(monkeypatch, argv, lines_of(INITIALIZE, search_call(1, "externalonly")))
+    assert out.code == 0
+    assert out.stderr.startswith("skill-crib: aliases-invalid: aliases.json: is missing\n")
+    assert tool_object(out.replies[1])["skills"] == []
+    assert "index-stale" in out.stderr
+
+    external.write_text("{", encoding="utf-8")
+    out = call_main(monkeypatch, argv, lines_of(INITIALIZE, search_call(1, "coffee")))
+    assert out.code == 0
+    assert out.stderr.startswith("skill-crib: aliases-invalid: aliases.json: is not valid JSON\n")
+    assert tool_object(out.replies[1])["skills"][0]["id"] == "alpha"
+
+
+def test_serve_missing_explicit_aliases_never_matches_null_or_legacy_index(monkeypatch, index_library):
+    library, paths = index_library
+    skill_md = library / "alpha" / "SKILL.md"
+    skill_md.write_bytes(skill_md.read_bytes() + b"\nneedleonly\n")
+    external = library / "aliases.json"
+    argv = ["serve", "--library", str(library), "--aliases", str(external)]
+
+    assert call_index(monkeypatch, library).code == 0
+    document = json.loads(paths.index_path.read_text(encoding="utf-8"))
+    assert document["aliases_sha256"] is None
+    out = call_main(monkeypatch, argv, lines_of(INITIALIZE, search_call(1, "needleonly")))
+    assert out.code == 0
+    assert out.stderr.startswith("skill-crib: aliases-invalid: aliases.json: is missing\n")
+    assert tool_object(out.replies[1])["skills"] == []
+
+    external.write_text(
+        '{"schema_version":1,"aliases":{"alpha":["externalonly"]}}', encoding="utf-8"
+    )
+    assert call_index(monkeypatch, library, "--aliases", str(external)).code == 0
+    document = json.loads(paths.index_path.read_text(encoding="utf-8"))
+    del document["aliases_sha256"]
+    paths.index_path.write_text(json.dumps(document), encoding="utf-8")
+    out = call_main(monkeypatch, argv, lines_of(INITIALIZE, search_call(1, "externalonly")))
+    assert out.code == 0
+    assert not any("aliases-invalid" in line for line in out.stderr.splitlines())
+    assert tool_object(out.replies[1])["skills"] == []
+    assert "index-stale" in out.stderr

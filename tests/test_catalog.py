@@ -879,3 +879,52 @@ def test_unreadable_skill_is_described_as_a_skill_that_may_exist() -> None:
     for description in holders:
         assert "unreadable_skill: the skill may exist but cannot be served" in description
         assert "the skill exists but cannot be served" not in description
+
+
+@pytest.mark.parametrize("scope", ["core", "core/a", "shared/tool", "é"])
+def test_valid_scopes(scope):
+    assert catalog.is_valid_scope(scope)
+
+
+@pytest.mark.parametrize(
+    "scope",
+    ["", ".", "..", "a/", "/a", "a//b", "./a", "a/.", "a\\b", "e\u0301", "a\x00b", "\ud800", "a\u202eb"],
+)
+def test_invalid_scopes(scope):
+    assert not catalog.is_valid_scope(scope)
+
+
+def test_normalize_scopes_deduplicates_and_rejects_bad_shapes():
+    assert catalog.normalize_scopes(None) is None
+    assert catalog.normalize_scopes(["core", "shared/tool", "core"]) == ("core", "shared/tool")
+    with pytest.raises(ValueError, match="not one string"):
+        catalog.normalize_scopes("core")
+    with pytest.raises(TypeError, match="must be a sequence"):
+        catalog.normalize_scopes({"core": True})
+    with pytest.raises(ValueError, match="must not be empty"):
+        catalog.normalize_scopes([])
+    with pytest.raises(TypeError, match="each scope"):
+        catalog.normalize_scopes(["core", 1])
+    with pytest.raises(ValueError, match="invalid scope"):
+        catalog.normalize_scopes(["core", "core/"])
+
+
+def test_scope_matching_is_segmented_and_filter_preserves_unlisted_ancestors(tmp_path):
+    assert catalog.in_scopes("core", ("core",))
+    assert catalog.in_scopes("core/a", ("core",))
+    assert not catalog.in_scopes("core-extra", ("core",))
+    assert not catalog.in_scopes("core-extra/a", ("core",))
+    assert catalog.in_scopes("shared/tool", ("shared/tool",))
+    assert not catalog.in_scopes("shared/tool-v2", ("shared/tool",))
+
+    write_skill(tmp_path, "core/a", name="A", description="D")
+    write_skill(tmp_path, "core-extra/b", name="B", description="D")
+    scanned = catalog.scan(tmp_path)
+    scoped = catalog.filter_snapshot(scanned, ("core",))
+    assert set(scoped.skills) == {"core/a"}
+    assert scoped.diagnostics == scanned.diagnostics
+    assert catalog.filter_snapshot(scanned, None) is scanned
+
+    unlisted = catalog.Snapshot(scanned.skills, scanned.unavailable, scanned.diagnostics, ("core", "outside"))
+    scoped = catalog.filter_snapshot(unlisted, ("core/a",))
+    assert scoped.unlisted == ("core",)

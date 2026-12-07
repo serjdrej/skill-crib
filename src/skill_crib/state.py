@@ -185,6 +185,17 @@ def client_config_lock(path: Path) -> Path:
     return path.with_name(path.name + ".skill-crib.lock")
 
 
+def resolve_project_config_path(client: str, project: Path) -> Path:
+    """The conventional project-local config path for a supported client."""
+    if client == "claude-code":
+        return project / ".mcp.json"
+    if client == "opencode":
+        return project / "opencode.json"
+    if client == "codex":
+        return project / ".codex" / "config.toml"
+    raise ValueError("unknown client")
+
+
 def canonicalize_resolved_path(resolved: str, *, windows: bool, macos: bool) -> str:
     """Apply the platform's identity spelling to an already resolved path."""
     if _has_surrogate(resolved):

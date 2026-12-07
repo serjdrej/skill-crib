@@ -1313,3 +1313,44 @@ def test_a_call_scans_the_library_afresh_every_time(tmp_path: Path) -> None:
     assert result_of("read_skill", {"skill_id": "late"}, library)["id"] == "late"
     shutil.rmtree(library / "late")
     assert code_of("read_skill", {"skill_id": "late"}, library) == "unknown_skill"
+
+
+def test_out_of_scope_skills_are_unknown_without_leaking_existence(tmp_path):
+    root = tmp_path / "library"
+    write_skill(root, "core/tool", name="Core", description="Usage")
+    write_skill(root, "other/tool", name="Other", description="Usage")
+    write_skill(root, "other/broken", raw=b"not front matter\n")
+    for tool, arguments in (
+        ("read_skill", {"skill_id": "other/tool"}),
+        ("read_skill", {"skill_id": "other/broken"}),
+        ("read_skill_resource", {"skill_id": "other/tool", "relative_path": "SKILL.md"}),
+    ):
+        is_error, payload = tools.call_tool(tool, arguments, root=root, expose_skill_root=False, scopes=("core",))
+        assert is_error
+        assert payload == {"code": "unknown_skill", "message": tools.UNKNOWN_SKILL_MESSAGE}
+    is_error, payload = tools.call_tool(
+        "read_skill", {"skill_id": "core/tool"}, root=root, expose_skill_root=False, scopes=("core",)
+    )
+    assert not is_error and payload["id"] == "core/tool"
+
+
+def test_library_unavailable_still_precedes_the_scope_refusal(tmp_path):
+    missing = tmp_path / "missing"
+    is_error, payload = tools.call_tool(
+        "read_skill", {"skill_id": "other/tool"}, root=missing, expose_skill_root=False, scopes=("core",)
+    )
+    assert is_error and payload["code"] == "library_unavailable"
+
+
+def test_search_session_scopes_filter_results_and_unavailable_when_call_tool_does_not_repeat_them(tmp_path):
+    root = tmp_path / "library"
+    write_skill(root, "core/tool", name="core", description="usage")
+    write_skill(root, "other/tool", name="other", description="usage")
+    write_skill(root, "other/broken", raw=b"not front matter\n")
+    session = search.SearchSession(scopes=("core",), state_root=tmp_path / "state")
+    is_error, payload = tools.call_tool(
+        "search_skills", {"query": "usage"}, root=root, expose_skill_root=False, search_session=session
+    )
+    assert not is_error
+    assert [skill["id"] for skill in payload["skills"]] == ["core/tool"]
+    assert payload["unavailable_skill_ids"] == []

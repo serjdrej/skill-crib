@@ -461,3 +461,112 @@ def test_internal_and_interrupt_exit_codes(library, tmp_path, capsys, monkeypatc
     result = run(capsys, library, "codex", config, expected=130)
     assert result.out == result.err == ""
     assert not config.exists()
+
+
+def aliases_file(tmp_path):
+    path = tmp_path / "aliases.json"
+    path.write_text(json.dumps({"schema_version": 1, "aliases": {}}), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("client,relative", [
+    pytest.param("claude-code", ".mcp.json", id="claude"),
+    pytest.param("opencode", "opencode.json", id="opencode"),
+    pytest.param("codex", ".codex/config.toml", id="codex"),
+])
+def test_install_project_writes_the_client_project_config_and_passes_new_flags(
+    client, relative, capsys, library, tmp_path
+):
+    project = tmp_path / "project"
+    project.mkdir()
+    aliases = aliases_file(tmp_path)
+    result = run(
+        capsys,
+        library,
+        client,
+        None,
+        "--project",
+        str(project),
+        "--scope",
+        "core",
+        "--scope",
+        "shared/tool",
+        "--aliases",
+        str(aliases),
+        "--instructions-note",
+        " Project note ",
+    )
+    assert result.err == ""
+    target = project / relative
+    assert target.exists()
+    assert not (project / ".mcp.json.skill-crib.bak").exists()
+    document = read_config(client, target)
+    key = "mcpServers" if client == "claude-code" else "mcp_servers" if client == "codex" else "mcp"
+    name = "skill_crib" if client == "codex" else "skill-crib"
+    command = document[key][name]["command"] if client == "opencode" else document[key][name]["args"]
+    if client == "opencode":
+        argv = command
+    else:
+        argv = [document[key][name]["command"], *command]
+    expected = [
+        "uvx", "skill-crib", "serve", "--library", os.path.realpath(library, strict=True),
+        "--scope", "core", "--scope", "shared/tool", "--aliases", os.path.realpath(aliases, strict=True),
+        "--instructions-note", "Project note",
+    ]
+    assert argv == expected
+    assert result.out.startswith("Installed ")
+
+
+def test_install_project_dry_run_writes_nothing_and_jsonc_is_protected(capsys, library, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    args = ("--project", str(project), "--dry-run")
+    result = run(capsys, library, "opencode", None, *args)
+    assert result.out.startswith("Would install ")
+    assert not (project / "opencode.json").exists()
+
+    (project / "opencode.jsonc").write_text("{}\n", encoding="utf-8")
+    result = run(capsys, library, "opencode", None, *args, expected=1)
+    assert result.err == (
+        "skill-crib: install: opencode.jsonc already exists in the project; update it manually or pass --config\n"
+    )
+    assert not (project / "opencode.json").exists()
+
+    (project / "opencode.json").write_text("{}\n", encoding="utf-8")
+    result = run(capsys, library, "opencode", None, *args)
+    assert result.out.startswith("Would install ")
+
+
+def test_install_project_input_refusals(capsys, library, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    result = run(capsys, library, "claude-code", tmp_path / "config.json", "--project", str(project), expected=1)
+    assert result.err == "skill-crib: install: --config and --project cannot be combined\n"
+    for value in (tmp_path / "missing", tmp_path / "file"):
+        if value.name == "file":
+            value.write_text("x", encoding="utf-8")
+        result = run(capsys, library, "claude-code", None, "--project", str(value), expected=1)
+        assert result.err == "skill-crib: install: --project must be an existing directory\n"
+    result = run(capsys, library, "claude-code", None, "--project", str(project), "--scope", "core/", expected=1)
+    assert result.err == "skill-crib: install: invalid --scope\n"
+    result = run(
+        capsys, library, "claude-code", None, "--project", str(project), "--aliases", str(tmp_path / "missing.json"), expected=1
+    )
+    assert result.err == "skill-crib: install: invalid --aliases: is missing\n"
+    result = run(
+        capsys, library, "claude-code", None, "--project", str(project), "--instructions-note", "x" * 301, expected=1
+    )
+    assert result.err == "skill-crib: install: invalid --instructions-note\n"
+
+
+def test_project_parent_access_error_is_install_state_not_internal(capsys, library, tmp_path, monkeypatch):
+    class BrokenEntry(install._Entry):
+        def stat(self):
+            raise PermissionError("private detail")
+
+    monkeypatch.setattr(install, "_Entry", BrokenEntry)
+    project = tmp_path / "project"
+    project.mkdir()
+    result = run(capsys, library, "claude-code", None, "--project", str(project), expected=5)
+    assert "private detail" not in result.err
+    assert "client config or backup" in result.err

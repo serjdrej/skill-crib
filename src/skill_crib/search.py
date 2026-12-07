@@ -7,7 +7,7 @@ from functools import partial
 from math import fsum, log
 from pathlib import Path
 
-from skill_crib import index, lexicon, markdown
+from skill_crib import catalog, index, lexicon, markdown
 from skill_crib.catalog import Skill, Snapshot
 from skill_crib.state import (
     LibraryKeyCollision, LibraryState, RegistryError, StateError, path_is_within_directory, resolve_state_root,
@@ -133,12 +133,23 @@ def _lexicon_pairs(records: list[dict[str, str]]) -> set[tuple[str, str]]:
     return {(record["language"].lower(), record["sha256"]) for record in records}
 
 
-def index_inputs_match(state: LibraryState, document: index.IndexDocument, lexicons: lexicon.LexiconSet) -> bool:
+def index_inputs_match(
+    state: LibraryState,
+    document: index.IndexDocument,
+    lexicons: lexicon.LexiconSet,
+    *,
+    aliases_path: Path | None = None,
+) -> bool:
     """Check the active language packs and any recorded alias digest."""
     if _lexicon_pairs(document["lexicons"]) != _lexicon_pairs(lexicons.index_lexicons):
         return False
     if "aliases_sha256" not in document:
-        return True
+        return aliases_path is None
+    if aliases_path is not None:
+        try:
+            return document["aliases_sha256"] == index.read_aliases_digest(aliases_path, required=True)
+        except index.AliasesInvalid:
+            return False
     try:
         state.check_paths(state.aliases_path)
         return document["aliases_sha256"] == index.read_aliases_digest(state.aliases_path)
@@ -165,10 +176,14 @@ class SearchSession:
         *,
         state_root: Path | None = None,
         neutral_diagnostics: bool = False,
+        scopes: Sequence[str] | None = None,
+        aliases_path: Path | None = None,
     ) -> None:
         self.selections = tuple(selections)
         self.state_root = state_root
         self.neutral_diagnostics = neutral_diagnostics
+        self.scopes = catalog.normalize_scopes(scopes)
+        self.aliases_path = aliases_path
         self._reported_staleness = False
         self._reported_lock = threading.Lock()
 
@@ -203,6 +218,12 @@ class SearchSession:
         except lexicon.LexiconLoadError as error:
             lines.extend(self._diagnostic(line) for line in error.diagnostics)
 
+        if self.aliases_path is not None:
+            try:
+                index.read_aliases(self.aliases_path, required=True)
+            except index.AliasesInvalid as error:
+                lines.append(self._diagnostic(f"skill-crib: aliases-invalid: aliases.json: {error.reason}"))
+
         try:
             if not index_allowed or state is None:
                 raise index.IndexUnavailable("cannot be read")
@@ -213,16 +234,26 @@ class SearchSession:
         return lines
 
     def find(
-        self, root: Path, snapshot: Snapshot, query: str, limit: int, log_line: Callable[[str], None]
+        self,
+        root: Path,
+        snapshot: Snapshot,
+        query: str,
+        limit: int,
+        log_line: Callable[[str], None],
+        *,
+        scopes: tuple[str, ...] | None = None,
+        require_valid_aliases: bool = False,
     ) -> list[Skill]:
         state = _check_state(root, state_root=self.state_root)
         state.read_config()
         lexicons = lexicon.load_lexicons(state.lexicons_dir, self.selections)
+        if require_valid_aliases and self.aliases_path is not None:
+            index.read_aliases(self.aliases_path, required=True)
         document = index.read_index(state.index_path, expected_key=state.key)
         fresh = {}
         if document is not None:
             indexed = document["skills"]
-            if index_inputs_match(state, document, lexicons):
+            if index_inputs_match(state, document, lexicons, aliases_path=self.aliases_path):
                 fresh = fresh_index_records(snapshot, document)
                 stale_count = len(indexed.keys() | snapshot.skills.keys()) - len(fresh)
                 stale = stale_count > 0
@@ -244,4 +275,7 @@ class SearchSession:
                     )
                 except Exception:
                     pass  # Diagnostics never change the tool's answer.
-        return search(snapshot, query, limit, lexicons=lexicons, fresh_records=fresh)
+        effective_scopes = self.scopes if scopes is None else scopes
+        scoped_snapshot = catalog.filter_snapshot(snapshot, effective_scopes)
+        scoped_fresh = {skill_id: fresh[skill_id] for skill_id in scoped_snapshot.skills if skill_id in fresh}
+        return search(scoped_snapshot, query, limit, lexicons=lexicons, fresh_records=scoped_fresh)

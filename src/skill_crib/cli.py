@@ -54,11 +54,30 @@ class _Parser(argparse.ArgumentParser):
         self.exit(EXIT_INVALID_INPUT)
 
 
+class _VersionAction(argparse.Action):
+    def __init__(self, option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, **kwargs):
+        super().__init__(option_strings=option_strings, dest=dest, nargs=0, default=default, **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        reconfigure = getattr(sys.stdout, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(newline="\n")
+            except (OSError, ValueError):
+                pass
+        ok = _emit(sys.stdout, f"{PROG} {__version__}")
+        parser.exit(EXIT_OK if ok else EXIT_HOST_FAILURE)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog=PROG, description="Serve a skill library you own, so a skill costs context only when asked for.")
+    parser.add_argument("--version", action=_VersionAction, help="print the version and exit")
     commands = parser.add_subparsers(dest="command", required=True, metavar="command", parser_class=_Parser)
     serve = commands.add_parser("serve", help="serve a library over MCP on standard input and output")
     serve.add_argument("--library", required=True, type=Path, metavar="DIR", help="the directory that holds the skills")
+    serve.add_argument("--scope", action="append", default=None, metavar="PREFIX", help="expose only a skill-id prefix (repeatable)")
+    serve.add_argument("--aliases", metavar="FILE", help="use this aliases.json instead of the state-root file")
+    serve.add_argument("--instructions-note", metavar="TEXT", help="append one operator note to the MCP instructions")
     serve.add_argument(
         "--expose-skill-root",
         action="store_true",
@@ -69,18 +88,26 @@ def _build_parser() -> argparse.ArgumentParser:
     index.add_argument(
         "--allow-unavailable", action="store_true", help="build the index even if some skills cannot be included",
     )
+    index.add_argument("--aliases", metavar="FILE", help="use this aliases.json instead of the state-root file")
     evaluation = commands.add_parser("eval", help="evaluate search against a file of queries")
     evaluation.add_argument("--library", required=True, metavar="DIR", help="the directory that holds the skills")
     evaluation.add_argument("--queries", required=True, type=Path, metavar="FILE", help="the JSON evaluation cases")
     evaluation.add_argument("--no-index", action="store_true", help="search live skill names and descriptions")
+    evaluation.add_argument("--scope", action="append", default=None, metavar="PREFIX", help="evaluate only a skill-id prefix (repeatable)")
+    evaluation.add_argument("--aliases", metavar="FILE", help="use this aliases.json instead of the state-root file")
     doctor = commands.add_parser("doctor", help="inspect local library state")
     doctor.add_argument("--library", metavar="DIR", help="inspect one library instead of registered state")
     doctor.add_argument("--prune", action="store_true", help="remove eligible residue under the local state root")
+    doctor.add_argument("--aliases", metavar="FILE", help="use this aliases.json instead of the state-root file")
     install = commands.add_parser("install", help="register a library in a client's MCP config")
     install.add_argument("--client", required=True, choices=("claude-code", "codex", "opencode"))
     install.add_argument("--library", required=True, metavar="DIR", help="the directory that holds the skills")
     install.add_argument("--name", metavar="SERVER-NAME", help="name of the server entry")
     install.add_argument("--config", metavar="FILE", help="override the client config path")
+    install.add_argument("--project", metavar="DIR", help="write the client's project-local config in this directory")
+    install.add_argument("--scope", action="append", default=None, metavar="PREFIX", help="pass a skill-id scope to the server (repeatable)")
+    install.add_argument("--aliases", metavar="FILE", help="pass an aliases.json path to the server")
+    install.add_argument("--instructions-note", metavar="TEXT", help="pass an operator note to the server")
     install.add_argument("--from", dest="package", metavar="WHEEL-OR-SPEC", help="source to pass to uvx")
     install.add_argument("--expose-skill-root", action="store_true", help="include absolute skill paths in results")
     install.add_argument("--dry-run", action="store_true", help="print the planned entry without writing")
@@ -153,27 +180,55 @@ def _use_utf8(stream: TextIO | None) -> None:
             pass  # a stream that cannot be reconfigured keeps its encoding; _emit escapes what it cannot carry
 
 
-def _serve(library: Path, expose_skill_root: bool, lexicon_selections: list[str]) -> int:
+def _scopes_or_error(command: str, values: list[str] | None) -> tuple[str, ...] | None:
+    try:
+        return catalog.normalize_scopes(values)
+    except (TypeError, ValueError):
+        _emit(sys.stderr, f"skill-crib: {command}: invalid --scope")
+        raise SystemExit(EXIT_INVALID_INPUT) from None
+
+
+def _serve(
+    library: Path,
+    expose_skill_root: bool,
+    lexicon_selections: list[str],
+    scopes: list[str] | None,
+    aliases: str | None,
+    instructions_note: str | None,
+) -> int:
     stderr = sys.stderr
     _use_utf8(stderr)
+    normalized_scopes = _scopes_or_error("serve", scopes)
+    aliases_path = None
+    if aliases is not None:
+        if not aliases or catalog.has_surrogate(aliases) or "\0" in aliases:
+            _emit(stderr, "skill-crib: serve: invalid --aliases")
+            return EXIT_INVALID_INPUT
+        aliases_path = Path(os.path.abspath(aliases))
+    if instructions_note is not None:
+        try:
+            protocol.validate_instructions_note(instructions_note)
+        except ValueError:
+            _emit(stderr, "skill-crib: serve: invalid --instructions-note")
+            return EXIT_INVALID_INPUT
     lines: list[str] = []
     try:
         lines.extend(catalog.scan(library).diagnostics)
     except catalog.LibraryUnavailable as unavailable:
         # Q2 (a): report once, start all the same, and answer `library_unavailable` on each call.
         lines.append(unavailable.diagnostic)
-    search_session = search.SearchSession(lexicon_selections)
+    search_session = search.SearchSession(lexicon_selections, scopes=normalized_scopes, aliases_path=aliases_path)
     lines.extend(search_session.startup_diagnostics(library))
     for line in lines:
         _emit(stderr, line)
     ended = protocol.serve_stdio(
         sys.stdin.buffer, sys.stdout.buffer, stderr, root=library, expose_skill_root=expose_skill_root,
-        search_session=search_session,
+        search_session=search_session, scopes=normalized_scopes, instructions_note=instructions_note,
     )
     return EXIT_OK if ended else EXIT_HOST_FAILURE
 
 
-def _index(library: str, allow_unavailable: bool, lexicon_selections: list[str]) -> int:
+def _index(library: str, allow_unavailable: bool, lexicon_selections: list[str], aliases: str | None) -> int:
     from skill_crib import index
     from skill_crib.state import StateError
 
@@ -181,7 +236,7 @@ def _index(library: str, allow_unavailable: bool, lexicon_selections: list[str])
     _use_utf8(stderr)
     try:
         diagnostics = index.build_index(
-            library, allow_unavailable=allow_unavailable, lexicon_selections=lexicon_selections,
+            library, allow_unavailable=allow_unavailable, lexicon_selections=lexicon_selections, aliases_path=aliases,
         )
     except catalog.LibraryUnavailable as error:
         _emit(stderr, error.diagnostic)
@@ -203,20 +258,39 @@ def _index(library: str, allow_unavailable: bool, lexicon_selections: list[str])
     return EXIT_OK
 
 
-def _eval(library: str, queries: Path, no_index: bool, lexicon_selections: list[str]) -> int:
+def _eval(
+    library: str,
+    queries: Path,
+    no_index: bool,
+    lexicon_selections: list[str],
+    scopes: list[str] | None,
+    aliases: str | None,
+) -> int:
     from skill_crib import eval as evaluation
+    from skill_crib import index
 
     stderr = sys.stderr
     _use_utf8(stderr)
+    normalized_scopes = _scopes_or_error("eval", scopes)
     try:
         cases = evaluation.read_queries(queries)
-        report = evaluation.evaluate_library(library, cases, no_index=no_index, lexicon_selections=lexicon_selections)
+        report = evaluation.evaluate_library(
+            library,
+            cases,
+            no_index=no_index,
+            lexicon_selections=lexicon_selections,
+            scopes=normalized_scopes,
+            aliases_path=aliases,
+        )
     except evaluation.EvalQueriesInvalid as error:
         _emit(stderr, f"{tools.LOG_PREFIX}eval-queries-invalid: {error}")
         return EXIT_INVALID_INPUT
     except evaluation.EvalStateError as error:
         _emit(stderr, str(error))
         return EXIT_LOCAL_STATE
+    except index.AliasesInvalid as error:
+        _emit(stderr, f"{tools.LOG_PREFIX}aliases-invalid: aliases.json: {error.reason}")
+        return EXIT_INVALID_INPUT
     except lexicon.LexiconLoadError as error:
         return _report_lexicon_error(error)
     stdout = sys.stdout
@@ -245,8 +319,11 @@ def _doctor(arguments: argparse.Namespace) -> int:
 
     _use_utf8(sys.stdout)
     _use_utf8(sys.stderr)
+    if arguments.aliases is not None and arguments.library is None:
+        _emit(sys.stderr, "skill-crib: doctor: --aliases requires --library")
+        return EXIT_INVALID_INPUT
     try:
-        report = doctor.inspect(arguments.library, arguments.lexicon, prune=arguments.prune)
+        report = doctor.inspect(arguments.library, arguments.lexicon, prune=arguments.prune, aliases_path=arguments.aliases)
     except StateError as error:
         report = doctor.Report()
         report.issue(f"skill-crib: doctor: {error.message}")
@@ -274,6 +351,8 @@ def _install(arguments: argparse.Namespace) -> int:
             arguments.client, arguments.library, name=arguments.name, config=arguments.config,
             package=arguments.package, expose_skill_root=arguments.expose_skill_root,
             selections=arguments.lexicon, dry_run=arguments.dry_run,
+            project=arguments.project, scopes=arguments.scope, aliases=arguments.aliases,
+            instructions_note=arguments.instructions_note,
         )
     except install.InstallInputError as error:
         _emit(sys.stderr, f"skill-crib: install: {error}")
@@ -350,9 +429,11 @@ def _run(argv: list[str] | None) -> int:
     try:
         arguments = _build_parser().parse_args(argv)
         if arguments.command == "index":
-            return _index(arguments.library, arguments.allow_unavailable, arguments.lexicon)
+            return _index(arguments.library, arguments.allow_unavailable, arguments.lexicon, arguments.aliases)
         if arguments.command == "eval":
-            return _eval(arguments.library, arguments.queries, arguments.no_index, arguments.lexicon)
+            return _eval(
+                arguments.library, arguments.queries, arguments.no_index, arguments.lexicon, arguments.scope, arguments.aliases
+            )
         if arguments.command == "doctor":
             return _doctor(arguments)
         if arguments.command == "install":
@@ -361,7 +442,14 @@ def _run(argv: list[str] | None) -> int:
             return _build(arguments)
         if arguments.command == "check":
             return _check(arguments)
-        return _serve(arguments.library, arguments.expose_skill_root, arguments.lexicon)
+        return _serve(
+            arguments.library,
+            arguments.expose_skill_root,
+            arguments.lexicon,
+            arguments.scope,
+            arguments.aliases,
+            arguments.instructions_note,
+        )
     except KeyboardInterrupt:
         return EXIT_INTERRUPTED
     except SystemExit as stop:  # argparse: a usage error (already 1), or --help (0)

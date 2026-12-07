@@ -276,23 +276,40 @@ def _validate_aliases(document: dict[str, Any]) -> None:
         raise AliasesInvalid("fails the aliases contract")
 
 
-def read_aliases(path: _Path) -> tuple[dict[str, list[str]], str | None]:
+def _aliases_text_path(path: _Path) -> str:
+    try:
+        text = os.fspath(path)
+    except TypeError:
+        raise AliasesInvalid("cannot be read") from None
+    if not isinstance(text, str) or not text or catalog.has_surrogate(text) or "\0" in text:
+        raise AliasesInvalid("cannot be read")
+    return text
+
+
+def read_aliases(path: _Path, *, required: bool = False) -> tuple[dict[str, list[str]], str | None]:
     """Read the alias map and exact-byte digest, or return ({}, None) for absence.
 
-    Raise AliasesInvalid on an unusable file.
+    Raise AliasesInvalid on an unusable file. A required file never reports
+    absence as an empty mapping.
     """
-    data = _read_regular(Path(path), MAX_ALIASES_BYTES, AliasesInvalid)
+    data = _read_regular(Path(_aliases_text_path(path)), MAX_ALIASES_BYTES, AliasesInvalid)
     if data is None:
+        if required:
+            raise AliasesInvalid("is missing")
         return {}, None
     document = _read_object(data, AliasesInvalid)
     _validate_aliases(document)
     return document["aliases"], sha256(data).hexdigest()
 
 
-def read_aliases_digest(path: _Path) -> str | None:
+def read_aliases_digest(path: _Path, *, required: bool = False) -> str | None:
     """Check alias freshness using file bytes alone."""
-    with _open_sidecar(Path(path), AliasesInvalid) as stream:
-        return file_digest(stream, "sha256").hexdigest() if stream is not None else None
+    with _open_sidecar(Path(_aliases_text_path(path)), AliasesInvalid) as stream:
+        if stream is None:
+            if required:
+                raise AliasesInvalid("is missing")
+            return None
+        return file_digest(stream, "sha256").hexdigest()
 
 
 def validate_aliases_mapping(aliases: Mapping[str, Sequence[str]]) -> dict[str, tuple[str, ...]]:
@@ -395,6 +412,7 @@ def build_index(
     lexicon_selections: Iterable[str | os.PathLike[str]] = (),
     max_bytes: int | None = None,
     state_root: _Path | None = None,
+    aliases_path: _Path | None = None,
 ) -> tuple[str, ...]:
     """Register the library and publish its index, returning omission diagnostics.
 
@@ -404,7 +422,10 @@ def build_index(
     """
     state = LibraryState(library, root=state_root)
     lock_path = state.library_dir / "library.lock"
-    state.check_paths(state.aliases_path, state.lexicons_dir, lock_path)
+    if aliases_path is None:
+        state.check_paths(state.aliases_path, state.lexicons_dir, lock_path)
+    else:
+        state.check_paths(state.lexicons_dir, lock_path)
     state.read_config()
     _check_publication_directory(state)
     try:
@@ -425,7 +446,10 @@ def build_index(
 
     lexicon_selections = tuple(lexicon_selections)
     lexicon.load_lexicons(state.lexicons_dir, lexicon_selections)
-    read_aliases(state.aliases_path)
+    if aliases_path is None:
+        read_aliases(state.aliases_path)
+    else:
+        read_aliases(aliases_path, required=True)
     temporary = state.library_dir / f".index-{uuid4().hex}.tmp"
     state.check_paths(state.library_dir.parent, temporary)
     config_temporary = state.prepare_registry_update()
@@ -433,7 +457,10 @@ def build_index(
     try:
         with acquire_library_lock(state, command="index"):
             lexicons = lexicon.load_lexicons(state.lexicons_dir, lexicon_selections)
-            aliases, digest = read_aliases(state.aliases_path)
+            if aliases_path is None:
+                aliases, digest = read_aliases(state.aliases_path)
+            else:
+                aliases, digest = read_aliases(aliases_path, required=True)
             snapshot = _scan_for_index(Path(library), allow_unavailable)
             data = _index_bytes(state, snapshot, lexicons, aliases, digest, max_bytes)
             state.register_library(temporary=config_temporary)

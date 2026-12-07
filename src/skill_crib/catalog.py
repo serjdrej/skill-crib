@@ -12,7 +12,7 @@ import os
 import re
 import stat
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -119,6 +119,70 @@ def in_grammar(identifier: str) -> bool:
     if has_surrogate(identifier):
         return False
     return SKILL_ID_PATTERN.match(identifier) is not None
+
+
+def is_valid_scope(scope: str) -> bool:
+    """True when `scope` is a canonical skill-id prefix suitable for isolation."""
+    if not isinstance(scope, str) or not scope:
+        return False
+    if not in_grammar(scope):
+        return False
+    if not unicodedata.is_normalized("NFC", scope):
+        return False
+    if any(part in ("", ".", "..") for part in scope.split("/")):
+        return False
+    return not any(
+        unicodedata.category(character).startswith("C") or unicodedata.category(character) in {"Zl", "Zp"}
+        for character in scope
+    )
+
+
+def normalize_scopes(scopes: Sequence[str] | None) -> tuple[str, ...] | None:
+    """Validate scopes and deduplicate them in first-use order."""
+    if scopes is None:
+        return None
+    if isinstance(scopes, (str, bytes)):
+        raise ValueError("scopes must be a sequence, not one string")
+    if not isinstance(scopes, Sequence):
+        raise TypeError("scopes must be a sequence")
+    if len(scopes) == 0:
+        raise ValueError("scopes must not be empty")
+    normalized: list[str] = []
+    for item in scopes:
+        if not isinstance(item, str):
+            raise TypeError("each scope must be a string")
+        if not is_valid_scope(item):
+            raise ValueError("invalid scope")
+        if item not in normalized:
+            normalized.append(item)
+    return tuple(normalized)
+
+
+def in_scopes(skill_id: str, scopes: tuple[str, ...] | None) -> bool:
+    """True when `skill_id` is exactly a scope or sits below one by segment."""
+    if scopes is None:
+        return True
+    return any(skill_id == scope or skill_id.startswith(scope + "/") for scope in scopes)
+
+
+def filter_snapshot(snapshot: Snapshot, scopes: tuple[str, ...] | None) -> Snapshot:
+    """Project one scan to the active scopes without changing its diagnostics."""
+    if scopes is None:
+        return snapshot
+    return Snapshot(
+        skills={skill_id: skill for skill_id, skill in snapshot.skills.items() if in_scopes(skill_id, scopes)},
+        unavailable={
+            skill_id: unavailable
+            for skill_id, unavailable in snapshot.unavailable.items()
+            if in_scopes(skill_id, scopes)
+        },
+        diagnostics=snapshot.diagnostics,
+        unlisted=tuple(
+            path
+            for path in snapshot.unlisted
+            if in_scopes(path, scopes) or any(scope == path or scope.startswith(path + "/") for scope in scopes)
+        ),
+    )
 
 
 def _line(kind: str, path: str, reason: str) -> str:

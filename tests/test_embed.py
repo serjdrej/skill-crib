@@ -541,3 +541,113 @@ def test_concurrent_calls_are_thread_safe_in_memory_immutable_live_and_state_mod
             future.result(timeout=60)
     assert errors == []
     assert resources._reported == set()
+
+
+def test_scopes_filter_memory_search_reads_and_unavailable_without_changing_tool_descriptions(library: Path) -> None:
+    write_skill(library, "core/tool", name="Core", description="Usage")
+    write_skill(library, "core-extra/other", name="Other", description="Usage")
+    write_skill(library, "outside/broken", raw=b"not front matter\n")
+    library_api = SkillLibrary(library, scopes=["core", "core"])
+    result = call(library_api, "search_skills", {"query": "usage"})
+    assert [skill["id"] for skill in result["skills"]] == ["core/tool"]
+    assert result["unavailable_skill_ids"] == []
+    for skill_id in ("core-extra/other", "outside/broken"):
+        refused = library_api.call_tool("read_skill", {"skill_id": skill_id})
+        assert refused.is_error
+        assert refused.payload == {"code": "unknown_skill", "message": "No skill has this id"}
+        refused = library_api.call_tool(
+            "read_skill_resource", {"skill_id": skill_id, "relative_path": "SKILL.md"}
+        )
+        assert refused.is_error and refused.payload["code"] == "unknown_skill"
+    assert library_api.tool_specs()[0].description == SkillLibrary(library).tool_specs()[0].description
+
+
+def test_aliases_path_memory_replaces_mapping_rules_and_hot_reloads_repairs(library: Path, tmp_path: Path) -> None:
+    aliases_file = tmp_path / "aliases.json"
+    aliases_file.write_text(json.dumps({"schema_version": 1, "aliases": {"alpha": ["cache"]}}), encoding="utf-8")
+    library_api = SkillLibrary(library, aliases_path=aliases_file)
+    assert call(library_api, "search_skills", {"query": "cache"})["skills"][0]["id"] == "alpha"
+    aliases_file.write_text("{", encoding="utf-8")
+    refused = library_api.call_tool("search_skills", {"query": "cache"})
+    assert refused.is_error
+    assert refused.payload == {"code": "library_unavailable", "message": "The aliases file cannot be used"}
+    assert "aliases-invalid: aliases.json: is not valid JSON" in library_api.startup_diagnostics()
+    assert call(library_api, "read_skill", {"skill_id": "alpha"})["id"] == "alpha"
+    aliases_file.write_text(json.dumps({"schema_version": 1, "aliases": {"alpha": ["cache"]}}), encoding="utf-8")
+    assert call(library_api, "search_skills", {"query": "cache"})["skills"][0]["id"] == "alpha"
+
+
+def test_aliases_path_validation_and_immutable_memory_mode(library: Path, tmp_path: Path) -> None:
+    aliases_file = tmp_path / "aliases.json"
+    aliases_file.write_text(json.dumps({"schema_version": 1, "aliases": {"alpha": ["cache"]}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot both"):
+        SkillLibrary(library, aliases={"alpha": ["cache"]}, aliases_path=aliases_file)
+    with pytest.raises(ValueError, match="absolute"):
+        SkillLibrary(library, aliases_path="aliases.json")
+    with pytest.raises(TypeError, match="path or a string"):
+        SkillLibrary(library, aliases_path=1)
+    immutable = SkillLibrary(library, aliases_path=aliases_file, immutable=True)
+    assert call(immutable, "search_skills", {"query": "cache"})["skills"][0]["id"] == "alpha"
+
+
+def test_aliases_path_state_mode_scopes_and_errors(library: Path, tmp_path: Path) -> None:
+    write_skill(library, "core/tool", name="Core", description="Usage")
+    state_root = tmp_path / "state"
+    aliases_file = tmp_path / "aliases.json"
+    aliases_file.write_text(json.dumps({"schema_version": 1, "aliases": {"core/tool": ["cache"]}}), encoding="utf-8")
+    index.build_index(library, state_root=state_root, aliases_path=aliases_file)
+    library_api = SkillLibrary(
+        library, scopes=["core"], aliases_path=aliases_file, index_mode="state", state_root=state_root
+    )
+    result = call(library_api, "search_skills", {"query": "cache"})
+    assert [skill["id"] for skill in result["skills"]] == ["core/tool"]
+    aliases_file.unlink()
+    refused = library_api.call_tool("search_skills", {"query": "cache"})
+    assert refused.is_error and refused.payload["code"] == "library_unavailable"
+    assert "aliases-invalid: aliases.json: is missing" in library_api.startup_diagnostics()
+    assert call(library_api, "read_skill", {"skill_id": "core/tool"})["id"] == "core/tool"
+
+
+def test_scoped_embed_silently_ignores_valid_out_of_scope_aliases(library: Path, tmp_path: Path) -> None:
+    write_skill(library, "core/tool", name="Core", description="Usage")
+    write_skill(library, "other/tool", name="Other", description="Usage")
+    memory_api = SkillLibrary(
+        library,
+        scopes=["core"],
+        aliases={"core/tool": ["sharedalias"], "other/tool": ["sharedalias"]},
+    )
+    result = call(memory_api, "search_skills", {"query": "sharedalias"})
+    assert [skill["id"] for skill in result["skills"]] == ["core/tool"]
+
+    aliases_file = tmp_path / "aliases.json"
+    aliases_file.write_text(
+        json.dumps({"schema_version": 1, "aliases": {"core/tool": ["sharedalias"], "other/tool": ["sharedalias"]}}),
+        encoding="utf-8",
+    )
+    memory_file_api = SkillLibrary(library, scopes=["core"], aliases_path=aliases_file)
+    result = call(memory_file_api, "search_skills", {"query": "sharedalias"})
+    assert [skill["id"] for skill in result["skills"]] == ["core/tool"]
+
+    state_root = tmp_path / "state"
+    index.build_index(library, state_root=state_root, aliases_path=aliases_file)
+    state_api = SkillLibrary(
+        library, scopes=["core"], aliases_path=aliases_file, index_mode="state", state_root=state_root
+    )
+    result = call(state_api, "search_skills", {"query": "sharedalias"})
+    assert [skill["id"] for skill in result["skills"]] == ["core/tool"]
+
+
+def test_state_mode_builtin_lexicon_error_precedes_missing_aliases(library: Path, tmp_path: Path, monkeypatch) -> None:
+    missing_aliases = tmp_path / "missing-aliases.json"
+
+    def broken_builtin(*args, **kwargs):
+        raise lexicon.BuiltinLexiconError(["skill-crib: lexicon-invalid: ru.json: test"])
+
+    monkeypatch.setattr(lexicon, "load_lexicons", broken_builtin)
+    library_api = SkillLibrary(
+        library, aliases_path=missing_aliases, index_mode="state", state_root=tmp_path / "state"
+    )
+    result = library_api.call_tool("search_skills", {"query": "alpha"})
+    assert result.is_error
+    assert result.payload["code"] == "internal_error"
+    assert "BuiltinLexiconError" in result.payload["message"]

@@ -368,3 +368,44 @@ def test_answerability_checks_coverage_of_original_query_tokens(tmp_path, name, 
         write_skill(library, skill_id, name=name, description="Reference")
     index.build_index(library)
     assert find(library, query) == (skill_ids if covered else [], [])
+
+
+def test_scoped_search_uses_one_whole_library_index_without_false_staleness(indexed_library):
+    library, _ = indexed_library
+    snapshot = catalog.scan(library, include_digests=True)
+    diagnostics = []
+    found = SearchSession(scopes=["z-alias"]).find(library, snapshot, "cache", 10, diagnostics.append)
+    assert ids(found) == ["z-alias"]
+    assert diagnostics == []
+    diagnostics = []
+    found = SearchSession().find(library, snapshot, "cache", 10, diagnostics.append, scopes=("z-alias",))
+    assert ids(found) == ["z-alias"]
+    assert diagnostics == []
+
+
+def test_scoped_search_computes_ranking_only_inside_the_scope(indexed_library):
+    library, _ = indexed_library
+    snapshot = catalog.scan(library, include_digests=True)
+    diagnostics = []
+    found = SearchSession(scopes=["a-body"]).find(library, snapshot, "cache", 10, diagnostics.append)
+    assert ids(found) == ["a-body"]
+    assert diagnostics == []
+
+
+def test_scoped_idf_isolated_from_out_of_scope_candidates(tmp_path):
+    library = tmp_path / "library"
+    write_skill(library, "in/z-rare", name="rarealpha", description="other")
+    write_skill(library, "in/a-common", name="commonterm", description="other")
+    for number in range(6):
+        write_skill(library, f"out/n{number}", name="commonterm", description="other")
+    state_root = tmp_path / "state"
+    index.build_index(library, state_root=state_root)
+    scanned = catalog.scan(library, include_digests=True)
+
+    full = SearchSession(state_root=state_root).find(library, scanned, "rarealpha commonterm", 10, lambda _line: None)
+    assert ids(full)[:2] == ["in/z-rare", "in/a-common"]
+
+    scoped = SearchSession(state_root=state_root, scopes=["in"]).find(
+        library, scanned, "rarealpha commonterm", 10, lambda _line: None
+    )
+    assert ids(scoped) == ["in/a-common", "in/z-rare"]

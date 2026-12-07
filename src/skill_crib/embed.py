@@ -64,6 +64,7 @@ class _MemoryCache:
     records: dict[str, index.SkillRecord] | None = None
     catalog_error: catalog.LibraryUnavailable | None = None
     lexicon_error: lexicon.LexiconLoadError | None = None
+    aliases_error: index.AliasesInvalid | None = None
     fatal_error: Exception | None = None
 
 
@@ -110,6 +111,24 @@ def _frozen_path(value: Path | str, label: str) -> Path:
         raise TypeError(f"{label} must be a text path")
     if not text:
         raise ValueError(f"{label} must not be empty")
+    return Path(os.path.abspath(text))
+
+
+def _frozen_aliases_path(value: Path | str) -> Path:
+    if not isinstance(value, (str, os.PathLike)):
+        raise TypeError("aliases_path must be a path or a string")
+    try:
+        text = os.fspath(value)
+    except TypeError:
+        raise TypeError("aliases_path must be a path or a string") from None
+    if not isinstance(text, str):
+        raise TypeError("aliases_path must be a text path")
+    if not text:
+        raise ValueError("aliases_path must not be empty")
+    if catalog.has_surrogate(text) or "\0" in text:
+        raise ValueError("aliases_path contains a forbidden character")
+    if not Path(text).is_absolute():
+        raise ValueError("aliases_path must be an absolute path")
     return Path(os.path.abspath(text))
 
 
@@ -234,7 +253,9 @@ def _candidate_fingerprint(on_disk: str, identifier: str, directory: str, kind: 
     return (on_disk, identifier, real_skill_dir, kind, target, *fields)
 
 
-def _tree_fingerprint(root: Path, lexicon_files: tuple[Path, ...]) -> tuple[object, ...]:
+def _tree_fingerprint(
+    root: Path, lexicon_files: tuple[Path, ...], aliases_path: Path | None = None
+) -> tuple[object, ...]:
     """Fingerprint discovery metadata without opening a SKILL.md for content."""
     root_text = os.fspath(root)
     catalog._check_root(root_text)
@@ -273,6 +294,8 @@ def _tree_fingerprint(root: Path, lexicon_files: tuple[Path, ...]) -> tuple[obje
     external = []
     for path in lexicon_files:
         external.append((os.fspath(path), *_stat_fields(path)))
+    if aliases_path is not None:
+        external.append((os.fspath(aliases_path), *_stat_fields(aliases_path)))
     return (tuple(sorted(candidates)), tuple(sorted(unlisted)), tuple(sorted(outside)), tuple(external))
 
 
@@ -285,6 +308,8 @@ class SkillLibrary:
         *,
         lexicons: Sequence[str | Path] = (),
         aliases: Mapping[str, Sequence[str]] | None = None,
+        scopes: Sequence[str] | None = None,
+        aliases_path: Path | str | None = None,
         expose_skill_root: bool = False,
         index_mode: Literal["memory", "state"] = "memory",
         immutable: bool = False,
@@ -303,6 +328,8 @@ class SkillLibrary:
             raise ValueError("immutable requires memory index mode")
         if index_mode == "memory" and state_root is not None:
             raise ValueError("state_root requires state index mode")
+        if aliases is not None and aliases_path is not None:
+            raise ValueError("aliases and aliases_path cannot both be given")
         if aliases is not None and index_mode != "memory":
             raise ValueError("aliases require memory index mode")
         if type(max_resource_bytes) is not int or max_resource_bytes < 1:
@@ -319,7 +346,9 @@ class SkillLibrary:
         self._expose_skill_root = expose_skill_root
         self._max_resource_bytes = max_resource_bytes
         self._lexicon_selections, self._lexicon_files = _validate_lexicons(lexicons)
+        self._scopes = catalog.normalize_scopes(scopes)
         self._aliases = index.validate_aliases_mapping(aliases) if aliases is not None else {}
+        self._aliases_path = None if aliases_path is None else _frozen_aliases_path(aliases_path)
         self._log_line = log_line if log_line is not None else lambda _line: None
 
         names_override = _validate_text_mapping(tool_names, "tool_names")
@@ -409,9 +438,20 @@ class SkillLibrary:
         except Exception as error:
             cache.fatal_error = error
 
-        if cache.snapshot is not None and cache.lexicons is not None:
+        effective_aliases = self._aliases
+        if self._aliases_path is not None:
             try:
-                cache.records = index.build_memory_records(cache.snapshot, self._aliases, cache.lexicons)
+                effective_aliases, _digest = index.read_aliases(self._aliases_path, required=True)
+            except index.AliasesInvalid as error:
+                cache.aliases_error = error
+            except Exception as error:
+                cache.fatal_error = error
+
+        if cache.snapshot is not None and cache.lexicons is not None and cache.aliases_error is None:
+            try:
+                cache.records = index.build_memory_records(
+                    catalog.filter_snapshot(cache.snapshot, self._scopes), effective_aliases, cache.lexicons
+                )
             except Exception as error:
                 cache.fatal_error = error
         return cache
@@ -423,7 +463,7 @@ class SkillLibrary:
             return self._cache
 
         try:
-            fingerprint = _tree_fingerprint(self._root, self._lexicon_files)
+            fingerprint = _tree_fingerprint(self._root, self._lexicon_files, self._aliases_path)
         except catalog.LibraryUnavailable:
             self._cache = None
             return self._build_memory_cache(None)
@@ -439,6 +479,8 @@ class SkillLibrary:
                 self._lexicon_selections,
                 state_root=self._state_root,
                 neutral_diagnostics=True,
+                scopes=self._scopes,
+                aliases_path=self._aliases_path,
             )
         return self._search_session
 
@@ -472,25 +514,28 @@ class SkillLibrary:
             if isinstance(cache.lexicon_error, lexicon.BuiltinLexiconError):
                 raise cache.lexicon_error
             tools._fail("search_skills", "library_unavailable", "An active language pack cannot be used")
+        if cache.aliases_error is not None:
+            tools._fail("search_skills", "library_unavailable", "The aliases file cannot be used")
         if cache.fatal_error is not None:
             raise cache.fatal_error
         assert cache.lexicons is not None and cache.records is not None
         limit = int(arguments.get("limit", tools.DEFAULT_SEARCH_LIMIT))
+        scoped_snapshot = catalog.filter_snapshot(snapshot, self._scopes)
         found = search.search(
-            snapshot,
+            scoped_snapshot,
             arguments["query"],
             limit,
             lexicons=cache.lexicons,
             fresh_records=cache.records,
         )
-        return snapshot, found
+        return scoped_snapshot, found
 
     def _search_state(self, arguments: dict) -> tuple[catalog.Snapshot, list[catalog.Skill]]:
         snapshot = tools._scan("search_skills", self._root)
         limit = int(arguments.get("limit", tools.DEFAULT_SEARCH_LIMIT))
         try:
             found = self._state_session().find(
-                self._root, snapshot, arguments["query"], limit, self._emit
+                self._root, snapshot, arguments["query"], limit, self._emit, require_valid_aliases=True
             )
         except StateError as refusal:
             tools._fail("search_skills", "library_unavailable", refusal.message)
@@ -498,9 +543,11 @@ class SkillLibrary:
             raise
         except lexicon.LexiconLoadError:
             tools._fail("search_skills", "library_unavailable", "An active language pack cannot be used")
+        except index.AliasesInvalid:
+            tools._fail("search_skills", "library_unavailable", "The aliases file cannot be used")
         except index.IndexUnavailable as refusal:
             tools._fail("search_skills", "library_unavailable", f"The index cannot be used ({refusal.reason})")
-        return snapshot, found
+        return catalog.filter_snapshot(snapshot, self._scopes), found
 
     def _search_payload(self, arguments: dict) -> dict:
         tool = "search_skills"
@@ -548,9 +595,13 @@ class SkillLibrary:
                 _, snapshot = self._cached_memory_parts()
             except catalog.LibraryUnavailable as unavailable:
                 tools._fail("read_skill", "library_unavailable", f"The library cannot be used: {unavailable.reason}")
+            if self._scopes is not None and not catalog.in_scopes(skill_id, self._scopes):
+                tools._fail("read_skill", "unknown_skill", tools.UNKNOWN_SKILL_MESSAGE)
             skill = tools._find_skill("read_skill", snapshot, skill_id)
             return skill, skill.text, True
         snapshot = tools._scan("read_skill", self._root, target_skill_id=skill_id)
+        if self._scopes is not None and not catalog.in_scopes(skill_id, self._scopes):
+            tools._fail("read_skill", "unknown_skill", tools.UNKNOWN_SKILL_MESSAGE)
         skill = tools._find_skill("read_skill", snapshot, skill_id)
         return skill, tools._reread("read_skill", self._root, skill), False
 
@@ -594,8 +645,12 @@ class SkillLibrary:
                 tools._fail(
                     "read_skill_resource", "library_unavailable", f"The library cannot be used: {unavailable.reason}"
                 )
+            if self._scopes is not None and not catalog.in_scopes(skill_id, self._scopes):
+                tools._fail("read_skill_resource", "unknown_skill", tools.UNKNOWN_SKILL_MESSAGE)
             return tools._find_skill("read_skill_resource", snapshot, skill_id), True
         snapshot = tools._scan("read_skill_resource", self._root, target_skill_id=skill_id)
+        if self._scopes is not None and not catalog.in_scopes(skill_id, self._scopes):
+            tools._fail("read_skill_resource", "unknown_skill", tools.UNKNOWN_SKILL_MESSAGE)
         skill = tools._find_skill("read_skill_resource", snapshot, skill_id)
         tools._reread("read_skill_resource", self._root, skill)
         return skill, False
@@ -666,6 +721,8 @@ class SkillLibrary:
                     lines.extend(cache.snapshot.diagnostics)
                 if cache.lexicon_error is not None:
                     lines.extend(cache.lexicon_error.diagnostics)
+                if cache.aliases_error is not None:
+                    lines.append(_neutral_line(f"aliases-invalid: aliases.json: {cache.aliases_error.reason}"))
             else:
                 try:
                     lines.extend(catalog.scan(self._root).diagnostics)

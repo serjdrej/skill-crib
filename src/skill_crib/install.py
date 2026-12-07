@@ -9,12 +9,12 @@ import sys
 import tempfile
 import time
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from decimal import Decimal, DecimalException
 from pathlib import Path
 
-from skill_crib import catalog, lexicon, state
+from skill_crib import catalog, index, lexicon, protocol, state
 from skill_crib.journal import _Entry, _is_link, _open_regular
 from skill_crib.library_lock import (
     DEFAULT_LOCK_TIMEOUT, LibraryLockError, _check_current_lock, _remove_empty_lock, _try_lock, _unlock_windows,
@@ -312,11 +312,42 @@ def _render(original: bytes | None, client: str, name: str, argv: list[str]) -> 
 def install(
     client: str, library: str, *, name: str | None, config: str | None, package: str | None,
     expose_skill_root: bool, selections: list[str], dry_run: bool,
+    project: str | None = None,
+    scopes: Sequence[str] | None = None,
+    aliases: str | None = None,
+    instructions_note: str | None = None,
 ) -> str:
+    if config is not None and project is not None:
+        raise InstallInputError("--config and --project cannot be combined")
     if name is None:
         name = "skill_crib" if client == "codex" else "skill-crib"
     if not _NAME.fullmatch(name):
         raise InstallInputError("invalid --name")
+    try:
+        normalized_scopes = catalog.normalize_scopes(scopes)
+    except (TypeError, ValueError):
+        raise InstallInputError("invalid --scope") from None
+
+    resolved_aliases = None
+    if aliases is not None:
+        if not aliases or catalog.has_surrogate(aliases) or "\0" in aliases:
+            raise InstallInputError("invalid --aliases")
+        try:
+            index.read_aliases(aliases, required=True)
+        except index.AliasesInvalid as error:
+            raise InstallInputError(f"invalid --aliases: {error.reason}") from None
+        try:
+            resolved_aliases = os.path.realpath(aliases, strict=True)
+        except OSError:
+            raise InstallInputError("--aliases path cannot be resolved") from None
+
+    cleaned_note = None
+    if instructions_note is not None:
+        try:
+            cleaned_note = protocol.validate_instructions_note(instructions_note)
+        except ValueError:
+            raise InstallInputError("invalid --instructions-note") from None
+
     argv = ["uvx"]
     if package is not None:
         argv.extend(("--from", _from_value(package)))
@@ -340,14 +371,40 @@ def install(
             raise InstallInputError("the selected language pack path cannot be resolved") from None
         argv.extend(("--lexicon", value))
 
+    if normalized_scopes is not None:
+        for scope in normalized_scopes:
+            argv.extend(("--scope", scope))
+    if resolved_aliases is not None:
+        argv.extend(("--aliases", resolved_aliases))
+    if cleaned_note is not None:
+        argv.extend(("--instructions-note", cleaned_note))
+
+    if project is not None:
+        if not project or catalog.has_surrogate(project) or "\0" in project:
+            raise InstallInputError("invalid --project path")
+        target = state.resolve_project_config_path(client, Path(project))
+    else:
+        try:
+            target = state.resolve_client_config_path(client) if config is None else Path(config)
+        except (OSError, RuntimeError):
+            raise InstallStateError() from None
     try:
-        target = state.resolve_client_config_path(client) if config is None else Path(config)
-    except (OSError, RuntimeError):
-        raise InstallStateError() from None
-    try:
-        if catalog.has_surrogate(str(target)) or "\0" in str(target) or config == "":
+        if project is not None:
+            project_info = _Entry(Path(project).absolute()).stat()
+            if project_info is None or (not _is_link(project_info) and not stat.S_ISDIR(project_info.st_mode)):
+                raise InstallInputError("--project must be an existing directory")
+        if project is None and (catalog.has_surrogate(str(target)) or "\0" in str(target) or config == ""):
             raise InstallInputError("invalid --config path")
         target = _normalize_config_target(target)
+        if (
+            client == "opencode"
+            and project is not None
+            and _Entry(target.with_name("opencode.jsonc")).stat() is not None
+            and _Entry(target).stat() is None
+        ):
+            raise InstallInputError(
+                "opencode.jsonc already exists in the project; update it manually or pass --config"
+            )
         if not target.name:
             raise InstallStateError("the config path is not a regular file")
         backup = state.client_config_backup(target)
@@ -363,6 +420,15 @@ def install(
         _check_paths(target, backup, lock, library)
         with _config_lock(lock):
             _check_paths(target, backup, lock, library)
+            if (
+                client == "opencode"
+                and project is not None
+                and _Entry(target.with_name("opencode.jsonc")).stat() is not None
+                and _Entry(target).stat() is None
+            ):
+                raise InstallInputError(
+                    "opencode.jsonc already exists in the project; update it manually or pass --config"
+                )
             original = _read_config(target)
             data, _ = _render(original, client, name, argv)
             if original is not None:

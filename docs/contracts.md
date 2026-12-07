@@ -488,7 +488,13 @@ identity.
 - **Identity** is `{"name": "skill-crib", "version": skill_crib.__version__}`.
 - **Instructions** are the exact ASCII text (461 characters, single line):
   `skill-crib serves a read-only library of skills. Before a task a skill might cover, call search_skills with a few words about the task. Read the best match with read_skill: a long skill arrives as an outline when that is smaller than the body, so pass section="<heading>" for one part or mode="full" for all of it. The files that belong to a skill are listed under resources; read one with read_skill_resource. Nothing here writes to the library or runs a file.`
-  Returned in `instructions` in both legacy and modern handshakes.
+  Returned in `instructions` in both legacy and modern handshakes. Without
+  `--scope` or `--instructions-note`, the bytes are exactly those above. With
+  active scopes, one suffix `Active scopes: <scope>, ....` is appended; with
+  `--instructions-note`, its validated stripped text is appended after that.
+  An instructions note is nonempty after stripping, at most 300 characters,
+  and contains no Unicode control, format, surrogate, line-separator, or
+  paragraph-separator character.
 - **Legacy**, `initialize`: the result is `{"protocolVersion": V,
   "capabilities": {"tools": {}}, "serverInfo": {...}, "instructions": "..."}`.
   `V` is decided by "Versions" below.
@@ -758,7 +764,11 @@ the list is identical for every caller).
   tool argument definitions and their input schemas are not the place for wire
   annotations or metadata; `contracts/mcp-tools.schema.json` defines tool arguments
   and exchange envelopes, not protocol wire metadata. Projection of `tools/list`
-  is stateless and does not mutate shared tool definitions.
+  is stateless and does not mutate shared tool definitions. When `serve` has
+  active scopes, only the `search_skills` description in each projected response
+  receives the suffix ` Active scopes: <scope>, ....`; the shared definitions
+  and the unscoped wire format are unchanged. This projection rule applies to
+  every protocol version, including `2024-11-05` where annotations are omitted.
 - Each `inputSchema` is the argument definition from
   `contracts/mcp-tools.schema.json` made self-contained: every `$ref` is
   replaced recursively, so no `$ref` or `$defs` is left. The three are kept in
@@ -1374,6 +1384,23 @@ takes no library lock, makes no retries and performs no rebuilds.
 `read_skill` and `read_skill_resource` always read from disk and have no
 dependency on `index.json` or the language packs.
 
+`serve`, `eval`, `install`, and `SkillLibrary` may be scoped. A scope is a
+nonempty NFC skill-id prefix in the identifier grammar: no empty, `.` or `..`
+segment, no leading or trailing slash, no repeated slash, no Windows drive or
+backslash, and no Unicode control, format, surrogate, line-separator, or
+paragraph-separator character. CLI validation fails before command execution.
+A repeated `--scope` is deduplicated in first-use order; an empty list is
+invalid rather than exposing nothing. A scope matches the exact skill id or a
+whole path segment below it, so `core` does not match `core-extra` and
+`shared/tool` does not match `shared/tool-v2`. Search ranking, including IDF,
+uses only the scoped snapshot. Scoped read calls answer `unknown_skill` for a
+live, unavailable, or unlisted skill outside the scopes, after
+`library_unavailable` has had its normal precedence; an in-scope skill under an
+unlisted ancestor remains `unreadable_skill`. Staleness is still calculated
+against the whole library and one shared index, so scoping never creates a
+false `index-stale` finding. Valid aliases for out-of-scope skills are silently
+ignored and are not exposed.
+
 Within step 2 of the `search_skills` error order, check in this order.
 
 1. The library root, including the identity, state-path containment and
@@ -1492,6 +1519,13 @@ reporting evaluation results.
 
 ### Index and eval commands
 
+`eval --scope` applies the scoped snapshot defined above after loading and
+checking the whole-library index. `eval --aliases` validates the explicit file
+even when `--no-index` is present. A legacy index without `aliases_sha256`
+makes no aliases freshness claim for the state-root file, but cannot prove
+freshness when an explicit aliases file is selected.
+
+
 `skill-crib index --library <dir>` rebuilds a missing, stale or unusable
 index. It updates the library registry, preserving other libraries, and
 publishes the index with a temporary file in the target directory followed
@@ -1590,6 +1624,12 @@ absolute original path. It also searches for the on-disk spelling of the
 canonical identity by matching each component under the platform's
 canonicalization rules. An inaccessible path is an issue. An absent library is reported as
 orphaned. Unregistered state directories are reported and kept.
+
+`doctor --aliases` requires `--library`. With both, doctor validates the
+explicit aliases file as required input, reports an invalid or missing file in
+input errors, and uses that file's exact-byte digest for index freshness. It
+does not apply state-path containment to the explicit file. Without
+`--library`, the option itself is invalid input.
 
 **U10 — journal and review inspection.** A held OS library lock is
 `in-progress`, even if an unfinished journal exists. Doctor holds the existing
@@ -1691,6 +1731,24 @@ libraries. Names match `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`. The default is
 | Codex | `$CODEX_HOME/config.toml`, then `~/.codex/config.toml` |
 | OpenCode | `$OPENCODE_CONFIG`, then `$XDG_CONFIG_HOME/opencode/opencode.json`, then `~/.config/opencode/opencode.json` |
 
+`--project <dir>` is mutually exclusive with `--config` and selects the
+conventional project-local target: `<project>/.mcp.json` for Claude Code,
+`<project>/opencode.json` for OpenCode, and `<project>/.codex/config.toml`
+for Codex. The project must be an existing directory; a nonexistent path or a
+regular file is invalid input. The resulting target then follows the same
+normalization, containment, backup, lock, dry-run, and atomic replacement
+rules as any other config path. For OpenCode, if `opencode.jsonc` exists and
+`opencode.json` does not, install refuses to create a shadowing JSON file,
+including in a dry run; if both exist the explicit JSON target is allowed.
+`--project` covers only these three clients; other MCP clients remain manual
+configuration.
+
+Repeated `--scope` values, `--aliases`, and `--instructions-note` are validated
+before any write and are passed through in that order after lexicon selections
+in the generated server argv. A scope uses the validation above. The aliases
+file is read as required input and recorded by realpath. The note follows the
+MCP instructions-note validation above.
+
 Discovery ignores empty overrides. `--from <wheel-or-spec>` inserts
 `--from <value>` immediately after `uvx`. An existing path, a value ending in
 `.whl` regardless of case, or a value containing a path separator is treated
@@ -1758,6 +1816,20 @@ The mapping is copied at construction, so later mutation of the caller's object
 does not affect search. Lexicon selections are tags or absolute `.json` paths;
 a bare string or a relative path is not accepted. With `lexicons=()` the shipped
 core packs apply, as in the CLI.
+
+`scopes` accepts a sequence of scope strings with the same validation and
+matching rules as the CLI; a bare string and an empty sequence are constructor
+errors. Scopes filter memory and state search, read calls, and unavailable ids,
+but never alter `ToolSpec.description`. `aliases_path` is an additional
+keyword-only constructor input in memory and state modes. It must be an
+absolute text path, may not be empty or contain NUL or a surrogate, and cannot
+be combined with `aliases`. It replaces the state aliases file rather than
+merging with it. In live memory mode its path and file metadata join the tree
+fingerprint, so creation, edits, deletion, substitution, and repair are picked
+up without restarting. A missing or invalid file is reported by
+`startup_diagnostics()` and makes `search_skills` fail as
+`library_unavailable` with `The aliases file cannot be used`; `read_skill` and
+`read_skill_resource` continue to serve readable skills.
 
 Memory mode never constructs `LibraryState` or resolves the state root.
 `immutable=True` builds one warm snapshot; after it is built, `search_skills`

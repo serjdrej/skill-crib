@@ -3,7 +3,7 @@
 import json
 import os
 import stat
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException
 from fractions import Fraction
@@ -106,13 +106,17 @@ def read_queries(path: _Path) -> tuple[EvalCase, ...]:
 
 
 def _load_index(
-    state: LibraryState, snapshot: catalog.Snapshot, lexicons: lexicon.LexiconSet,
+    state: LibraryState,
+    snapshot: catalog.Snapshot,
+    lexicons: lexicon.LexiconSet,
+    *,
+    aliases_path: _Path | None = None,
 ) -> dict[str, index.SkillRecord]:
     try:
         document = index.read_index(state.index_path, expected_key=state.key)
         if document is None:
             raise index.IndexUnavailable("there is no index")
-        if not search.index_inputs_match(state, document, lexicons):
+        if not search.index_inputs_match(state, document, lexicons, aliases_path=aliases_path):
             raise index.IndexUnavailable("the index is stale")
     except index.IndexUnavailable as error:
         raise EvalStateError(f"skill-crib: index-unavailable: {error.reason}; rebuild with skill-crib index") from None
@@ -125,6 +129,8 @@ def evaluate_library(
     *,
     no_index: bool = False,
     lexicon_selections: Iterable[_Path] = (),
+    scopes: Sequence[str] | None = None,
+    aliases_path: _Path | None = None,
 ) -> EvalReport:
     """Score validated cases from one read-only library scan.
 
@@ -133,6 +139,7 @@ def evaluate_library(
     Raise EvalStateError for an unusable library, registry or required index.
     Propagate language pack errors from lexicon.load_lexicons.
     """
+    normalized_scopes = catalog.normalize_scopes(scopes)
     try:
         state = LibraryState(library)
         state.check_paths(state.lexicons_dir)
@@ -143,12 +150,20 @@ def evaluate_library(
     except StateError as error:
         raise EvalStateError(f"skill-crib: library-unavailable: {error.message}") from None
 
+    if aliases_path is not None:
+        index.read_aliases(aliases_path, required=True)
     lexicons = lexicon.load_lexicons(state.lexicons_dir, lexicon_selections)
-    records = None if no_index else _load_index(state, snapshot, lexicons)
+    records = None if no_index else _load_index(state, snapshot, lexicons, aliases_path=aliases_path)
+    scoped_snapshot = catalog.filter_snapshot(snapshot, normalized_scopes)
+    scoped_records = (
+        None
+        if records is None
+        else {skill_id: records[skill_id] for skill_id in scoped_snapshot.skills if skill_id in records}
+    )
     positive_cases = false_answers = rank_sum = 0
     recall_sum = Fraction(0)
     for case in cases:
-        results = search.search(snapshot, case.query, _SEARCH_LIMIT, lexicons=lexicons, fresh_records=records)
+        results = search.search(scoped_snapshot, case.query, _SEARCH_LIMIT, lexicons=lexicons, fresh_records=scoped_records)
         if not case.expected_skill_ids:
             false_answers += bool(results)
             continue

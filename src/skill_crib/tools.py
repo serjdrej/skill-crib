@@ -295,15 +295,23 @@ def _section(tool: str, text: str, heading: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _search_skills(arguments: dict, root: Path, log_line: LogLine, session: search.SearchSession) -> dict:
+def _search_skills(
+    arguments: dict,
+    root: Path,
+    log_line: LogLine,
+    session: search.SearchSession,
+    *,
+    scopes: tuple[str, ...] | None = None,
+) -> dict:
     tool = "search_skills"
     raw_limit = arguments.get("limit", DEFAULT_SEARCH_LIMIT)
     if not SEARCH_LIMIT_MIN <= raw_limit <= SEARCH_LIMIT_MAX:
         _fail(tool, "limit_out_of_range", f"limit must be a whole number from {SEARCH_LIMIT_MIN} to {SEARCH_LIMIT_MAX}")
     limit = int(raw_limit)
     snapshot = _scan(tool, root)
+    effective_scopes = session.scopes if scopes is None else scopes
     try:
-        found = session.find(root, snapshot, arguments["query"], limit, log_line)
+        found = session.find(root, snapshot, arguments["query"], limit, log_line, scopes=effective_scopes)
     except StateError as refusal:
         _fail(tool, "library_unavailable", refusal.message)
     except lexicon.BuiltinLexiconError:
@@ -312,6 +320,7 @@ def _search_skills(arguments: dict, root: Path, log_line: LogLine, session: sear
         _fail(tool, "library_unavailable", "An active language pack cannot be used")
     except index.IndexUnavailable as refusal:
         _fail(tool, "library_unavailable", f"The index cannot be used ({refusal.reason}). Rebuild with skill-crib index")
+    scoped_snapshot = catalog.filter_snapshot(snapshot, effective_scopes)
     return {
         "skills": [
             {
@@ -322,14 +331,23 @@ def _search_skills(arguments: dict, root: Path, log_line: LogLine, session: sear
             }
             for skill in found
         ],
-        "unavailable_skill_ids": sorted(snapshot.unavailable),
+        "unavailable_skill_ids": sorted(scoped_snapshot.unavailable),
     }
 
 
-def _read_skill(arguments: dict, root: Path, expose_skill_root: bool, log_line: LogLine) -> dict:
+def _read_skill(
+    arguments: dict,
+    root: Path,
+    expose_skill_root: bool,
+    log_line: LogLine,
+    *,
+    scopes: tuple[str, ...] | None = None,
+) -> dict:
     tool = "read_skill"
     _no_outline_with_section(tool, arguments)
     snapshot = _scan(tool, root, target_skill_id=arguments["skill_id"])
+    if scopes is not None and not catalog.in_scopes(arguments["skill_id"], scopes):
+        _fail(tool, "unknown_skill", UNKNOWN_SKILL_MESSAGE)
     skill = _find_skill(tool, snapshot, arguments["skill_id"])
     text = _reread(tool, root, skill)
     try:
@@ -361,10 +379,19 @@ def _read_skill(arguments: dict, root: Path, expose_skill_root: bool, log_line: 
     return result
 
 
-def _read_skill_resource(arguments: dict, root: Path, expose_skill_root: bool, log_line: LogLine) -> dict:
+def _read_skill_resource(
+    arguments: dict,
+    root: Path,
+    expose_skill_root: bool,
+    log_line: LogLine,
+    *,
+    scopes: tuple[str, ...] | None = None,
+) -> dict:
     tool = "read_skill_resource"
     _no_outline_with_section(tool, arguments)
     snapshot = _scan(tool, root, target_skill_id=arguments["skill_id"])
+    if scopes is not None and not catalog.in_scopes(arguments["skill_id"], scopes):
+        _fail(tool, "unknown_skill", UNKNOWN_SKILL_MESSAGE)
     skill = _find_skill(tool, snapshot, arguments["skill_id"])
     _reread(tool, root, skill)
     relative_path = arguments["relative_path"]
@@ -388,7 +415,7 @@ def _read_skill_resource(arguments: dict, root: Path, expose_skill_root: bool, l
     return {"content": markdown.outline(text)}
 
 
-_HANDLERS: dict[str, Callable[[dict, Path, bool, LogLine], dict]] = {
+_HANDLERS: dict[str, Callable[..., dict]] = {
     "read_skill": _read_skill,
     "read_skill_resource": _read_skill_resource,
 }
@@ -425,6 +452,7 @@ def call_tool(
     expose_skill_root: bool,
     log_line: LogLine | None = None,
     search_session: search.SearchSession = _DEFAULT_SEARCH_SESSION,
+    scopes: tuple[str, ...] | None = None,
 ) -> tuple[bool, dict]:
     """Answer one call: `(False, result)`, or `(True, {code, message})`.
 
@@ -439,8 +467,8 @@ def call_tool(
     try:
         validated = _validated(name, arguments)
         if name == "search_skills":
-            return False, _search_skills(validated, root, writer, search_session)
-        return False, _HANDLERS[name](validated, root, expose_skill_root, writer)
+            return False, _search_skills(validated, root, writer, search_session, scopes=scopes)
+        return False, _HANDLERS[name](validated, root, expose_skill_root, writer, scopes=scopes)
     except InvalidParams:
         raise
     except _ToolError as refusal:

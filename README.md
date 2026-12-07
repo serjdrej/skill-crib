@@ -5,7 +5,7 @@ actually asked for. `serve` reads the library without writing into it, and
 `build` imports declared sources into their destinations; an agent asks for a
 skill by name or by search.
 
-Version `0.2.0` is available from PyPI. Run it with `uvx skill-crib ...`,
+Version `0.2.1` is available from PyPI. Run it with `uvx skill-crib ...`,
 install it as a tool with `uv tool install skill-crib`, or add it as a Python
 dependency with `uv add skill-crib` / `pip install skill-crib`. The tool provides
 `build` to import declared sources, `check` to look for upstream drift, `index`
@@ -59,8 +59,15 @@ error, and 130 for interruption. `docs/contracts.md` defines their precedence.
 ## Building a search index
 
 ```
-skill-crib index --library <library> [--lexicon <tag-or-json-path>] [--allow-unavailable]
+skill-crib index --library <library> [--lexicon <tag-or-json-path>] [--aliases <file>] [--allow-unavailable]
 ```
+
+`--aliases` selects one explicit `aliases.json` and replaces the state-root
+aliases file completely; the two files are never merged. The explicit file may
+live inside or outside the library. It must exist and be valid, otherwise
+`index` exits 1 and leaves the previous index untouched. Index freshness uses
+the exact bytes of that file, so creating, editing, replacing, or removing it
+makes the index stale.
 
 The index stores search terms from skill names, descriptions, aliases, and
 bodies in the tool's local state. Rebuild it after changing skills, aliases,
@@ -73,14 +80,17 @@ By default, unavailable skills or other discovery errors stop index publication.
 ## Running the server
 
 ```
-skill-crib serve --library <library> [--expose-skill-root] [--lexicon <tag-or-json-path>]
+skill-crib serve --library <library> [--scope <prefix>]... [--aliases <file>]
+    [--instructions-note <text>] [--expose-skill-root] [--lexicon <tag-or-json-path>]
 ```
+
+`skill-crib --version` prints `skill-crib 0.2.1` and exits 0.
 
 The PyPI distribution is the default way to run the server. The direct command
 is:
 
 ```
-uvx skill-crib==0.2.0 serve --library <absolute path to the library>
+uvx skill-crib==0.2.1 serve --library <absolute path to the library>
 ```
 
 The client starts the server from a working directory of its own choosing, so
@@ -96,7 +106,7 @@ shape; `command` is one array, program first):
     "skills": {
       "type": "local",
       "command": [
-        "uvx", "skill-crib==0.2.0",
+        "uvx", "skill-crib==0.2.1",
         "serve", "--library", "<absolute path to the library>"
       ],
       "enabled": true
@@ -114,7 +124,7 @@ Desktop) take the same command split into `command` and `args`:
     "skills": {
       "command": "uvx",
       "args": [
-        "skill-crib==0.2.0",
+        "skill-crib==0.2.1",
         "serve", "--library", "<absolute path to the library>"
       ]
     }
@@ -130,7 +140,7 @@ contains spaces. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend
 [mcp_servers.skill_crib]
 command = "uvx"
 args = [
-  "skill-crib==0.2.0", "serve", "--library",
+  "skill-crib==0.2.1", "serve", "--library",
   "/absolute/path/to/skill library",
 ]
 startup_timeout_sec = 30
@@ -140,7 +150,7 @@ You can register the same server from the command line with the default startup
 timeout.
 
 ```sh
-codex mcp add skill_crib -- uvx skill-crib==0.2.0 serve --library "/absolute/path/to/skill library"
+codex mcp add skill_crib -- uvx skill-crib==0.2.1 serve --library "/absolute/path/to/skill library"
 ```
 
 On Windows, use absolute paths such as `C:/path with spaces/skill library`.
@@ -178,6 +188,21 @@ the absolute path of the skill directory on the server's machine. The client
 resolves a script's relative path from that directory and runs it separately
 under its own sandbox and approval rules. The flag is off by default.
 
+Repeat `--scope <prefix>` to expose only selected skill ids. A scope matches
+its exact skill id or a whole path segment below it: `core` matches `core` and
+`core/search`, not `core-extra/search`; `shared/tool` matches that skill, not
+`shared/tool-v2`. Search ranking uses only the active scopes, read calls answer
+`unknown_skill` for skills outside them, and aliases for out-of-scope skills in
+a shared aliases file are silently ignored. `--aliases` has the same strict
+replacement semantics as in `index`; unlike `index`, a missing or broken file
+does not stop `serve` from starting. It is reported at startup, makes indexed
+alias/content input stale, and search safely falls back to live names and
+descriptions. `--instructions-note <text>` appends one single-line operator
+note (at most 300 characters after trimming, without control or bidirectional
+formatting characters) to the MCP instructions in both handshake eras. With
+scopes, the handshake instructions and the `search_skills` tool description
+include the active scopes.
+
 ### Trying a local build
 
 For local development, build a wheel from the repository root:
@@ -193,7 +218,7 @@ Run it with the wheel path as an absolute path:
 uvx --from "<absolute path to the built wheel>" skill-crib serve --library "<absolute path to the library>"
 ```
 
-In the client configurations above, replace the `skill-crib==0.2.0` argument
+In the client configurations above, replace the `skill-crib==0.2.1` argument
 with the three arguments `--from`, `<absolute path to the built wheel>`,
 `skill-crib`.
 
@@ -223,29 +248,47 @@ if not found.is_error:
 
 Pass `immutable=False` to follow live edits in the library, or
 `index_mode="state"` with an explicit `state_root` to use a persisted index.
-`refresh()` drops the in-memory caches. The embedding facade contract is in
+Pass `scopes=["core", "shared/tool"]` to apply the same exact-id or
+whole-segment filtering in either index mode, and `aliases_path=Path(...)` to
+use one explicit aliases file. `aliases_path` must be absolute and cannot be
+combined with the in-memory `aliases` mapping. In live memory mode
+(`immutable=False`) creating, editing, removing, or repairing that file is
+picked up automatically. A missing or invalid aliases file makes
+`search_skills` unavailable and appears in `startup_diagnostics()`, while
+`read_skill` and `read_skill_resource` continue to serve readable skills.
+`refresh()` drops the in-memory caches. Scopes do not alter the advertised
+`ToolSpec.description` strings. The embedding facade contract is in
 `docs/contracts.md`.
 
 ## Evaluating search
 
 ```
-skill-crib eval --library <library> --queries <file> [--no-index] [--lexicon <tag-or-json-path>]
+skill-crib eval --library <library> --queries <file> [--no-index]
+    [--scope <prefix>]... [--aliases <file>] [--lexicon <tag-or-json-path>]
 ```
 
 The JSON file contains evaluation cases with queries and expected skill IDs.
 The command reports recall, false answers, and mean rank. By default, `eval`
 requires a usable index and exits with code 5 if it is missing, unusable, or
 entirely stale. Pass `--no-index` to evaluate live name and description search.
-The file format is defined in the [evaluation cases schema](contracts/eval-queries.schema.json).
+Repeat `--scope` to evaluate the same exact-id or whole-segment subset used by
+`serve`. `--aliases` uses strict replacement semantics; unlike `serve`, a
+missing or invalid explicit file is invalid input even with `--no-index`, and
+`eval` exits 1. A legacy index without an aliases digest cannot prove freshness
+against an explicit aliases file.
+The file format is defined in the [evaluation cases schema](https://github.com/serjdrej/skill-crib/blob/main/contracts/eval-queries.schema.json).
 
 ## Checking local state
 
 ```
-skill-crib doctor [--library <library>] [--lexicon <tag-or-json-path>]... [--prune]
+skill-crib doctor [--library <library>] [--aliases <file>] [--lexicon <tag-or-json-path>]... [--prune]
 ```
 
 With `--library`, doctor checks skill discovery, index freshness, language
-packs and local state. Without it, doctor checks registered libraries and
+packs and local state. `--aliases` is valid only together with `--library`;
+it checks the explicit file with strict replacement semantics and compares its
+exact-byte digest with the index. A missing or invalid explicit file is an
+input error. Without `--library`, doctor checks registered libraries and
 reports orphaned or unregistered state. The default is read-only. Add
 `--prune` to remove eligible residue under the state root, such as abandoned
 fetches and completed journals. Doctor keeps active transactions and their
@@ -255,11 +298,12 @@ recovery material. An unresolved state problem exits 5.
 
 ```
 skill-crib install --client <claude-code|codex|opencode> --library <library>
-    [--name <server-name>] [--config <file>] [--from <wheel-or-spec>]
+    [--name <server-name>] [--config <file> | --project <dir>] [--from <wheel-or-spec>]
+    [--scope <prefix>]... [--aliases <file>] [--instructions-note <text>]
     [--expose-skill-root] [--lexicon <tag-or-json-path>]... [--dry-run]
 ```
 
-Install registers one server entry with `uvx`. Use `--from skill-crib==0.2.0`
+Install registers one server entry with `uvx`. Use `--from skill-crib==0.2.1`
 to pin that published version, or `--from <path to a locally built wheel>` for
 local development. Set `--name` to a distinct value for each additional library.
 The command discovers the client's user config,
@@ -267,7 +311,21 @@ which `--config` can override, and backs up existing bytes to
 `<file>.skill-crib.bak`. Add `--dry-run` to preview the entry without writing.
 Use the same `--lexicon` selections as when building the index. The optional
 `--expose-skill-root` flag lets clients resolve script paths from the skill's
-absolute directory.
+absolute directory. Repeated `--scope`, one `--aliases` file, and
+`--instructions-note` are validated and passed through to the generated server
+command in that order; the aliases path is stored as its real path.
+
+`--project <dir>` writes the conventional project-local config instead of the
+user config: `<project>/.mcp.json` for Claude Code, `<project>/opencode.json`
+for OpenCode, and `<project>/.codex/config.toml` for Codex. `--project` and
+`--config` are mutually exclusive. The project directory must already exist.
+For OpenCode, an existing `opencode.jsonc` without an `opencode.json` is never
+shadowed: install refuses it even in a dry run. For Codex, remember that a
+project MCP server still depends on Codex trusting that project. Project
+configs usually contain absolute library and aliases paths; in a repository
+used across operating systems or machines, prefer not committing such a
+generated `.mcp.json` unless every path is portable. `--project` covers Claude
+Code, Codex, and OpenCode; other MCP clients are configured manually.
 
 ## Licence
 

@@ -206,3 +206,8 @@ def test_indexed_search_translates_russian_and_rejects_unanswerable_queries(tmp_
     assert evaluate_library(library, (cases[0],), no_index=True, lexicon_selections=("en",)) == EvalReport(
         Fraction(0), 0, Fraction(11),
     )
+
+
+def test_evaluate_library_validates_scopes_before_the_library(tmp_path):
+    with pytest.raises(ValueError, match="invalid scope"):
+        evaluate_library(tmp_path / "missing", (), scopes=["bad/"])

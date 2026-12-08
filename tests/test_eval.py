@@ -10,7 +10,7 @@ import pytest
 from library_builder import write_skill
 from test_contracts import CONTRACTS, validator
 
-from skill_crib import eval as evaluation, index, rules
+from skill_crib import eval as evaluation, index, lexicon, rules
 from skill_crib.eval import EvalCase, EvalQueriesInvalid, EvalReport, evaluate_library, read_queries
 from skill_crib.state import LibraryState
 
@@ -211,3 +211,15 @@ def test_indexed_search_translates_russian_and_rejects_unanswerable_queries(tmp_
 def test_evaluate_library_validates_scopes_before_the_library(tmp_path):
     with pytest.raises(ValueError, match="invalid scope"):
         evaluate_library(tmp_path / "missing", (), scopes=["bad/"])
+
+
+def test_builtin_lexicon_error_precedes_invalid_aliases(tmp_path, monkeypatch):
+    library = tmp_path / "library"
+    write_skill(library, "alpha")
+
+    def broken_lexicons(*args, **kwargs):
+        raise lexicon.BuiltinLexiconError(["shipped pack is invalid"])
+
+    monkeypatch.setattr(lexicon, "load_lexicons", broken_lexicons)
+    with pytest.raises(lexicon.BuiltinLexiconError):
+        evaluate_library(library, [], no_index=True, aliases_path=tmp_path / "missing.json")

@@ -1,6 +1,8 @@
 """Ranking and freshness under the Stage 1 and Stage 2 search contracts."""
 
+import inspect
 import json
+import os
 import re
 import unicodedata
 from hashlib import sha256
@@ -9,7 +11,8 @@ from pathlib import Path
 import pytest
 from library_builder import write_skill
 
-from skill_crib import catalog, index, lexicon
+from skill_crib import catalog, doctor, index, lexicon
+import skill_crib.search as search_module
 from skill_crib.catalog import Skill, Snapshot
 from skill_crib.front_matter import SkillText
 from skill_crib.search import SearchSession, search, terms
@@ -409,3 +412,12 @@ def test_scoped_idf_isolated_from_out_of_scope_candidates(tmp_path):
         library, scanned, "rarealpha commonterm", 10, lambda _line: None
     )
     assert ids(scoped) == ["in/a-common", "in/z-rare"]
+
+
+def test_aliases_path_runtime_annotations_accept_str_pathlike_or_none():
+    expected = str | os.PathLike[str] | None
+    assert inspect.signature(search_module.index_inputs_match).parameters["aliases_path"].annotation == expected
+    assert inspect.signature(SearchSession).parameters["aliases_path"].annotation == expected
+    assert inspect.signature(doctor._inspect_index).parameters["aliases_path"].annotation == expected
+    assert inspect.signature(doctor._inspect_library).parameters["aliases_path"].annotation == expected
+    assert inspect.signature(doctor.inspect).parameters["aliases_path"].annotation == expected

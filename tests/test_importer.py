@@ -1407,9 +1407,20 @@ def test_check_reports_every_status_and_applies_precedence_without_writes(work, 
     snapshot = work.tree(), file_snapshot(work.state.root)
 
     work.declare(steady, beta, adopted, blocked, unreachable, bad_journal)
-    assert [item.status for item in work.check(5).outcomes] == [
+    outcomes = work.check(5).outcomes
+    assert [item.status for item in outcomes] == [
         "up-to-date", "drift", "not-imported", "refused-policy", "remote-error", "local-state-error",
     ]
+    by_status = {item.status: item for item in outcomes}
+    assert by_status["up-to-date"].locked_revision == first
+    assert by_status["up-to-date"].remote_revision == first
+    assert by_status["drift"].locked_revision == first
+    assert by_status["drift"].remote_revision is not None
+    assert by_status["drift"].remote_revision != first
+    assert by_status["remote-error"].locked_revision == first
+    assert by_status["remote-error"].remote_revision is None
+    assert by_status["not-imported"].locked_revision is None
+    assert by_status["not-imported"].remote_revision is None
     record.unlink()
     snapshot = snapshot[0], file_snapshot(work.state.root)
     for expected, inputs in (

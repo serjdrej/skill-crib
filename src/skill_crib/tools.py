@@ -466,9 +466,10 @@ def call_tool(
     writer: LogLine = log_line or resources.write_process_stderr
     try:
         validated = _validated(name, arguments)
+        effective_scopes = search_session.scopes if scopes is None else scopes
         if name == "search_skills":
-            return False, _search_skills(validated, root, writer, search_session, scopes=scopes)
-        return False, _HANDLERS[name](validated, root, expose_skill_root, writer, scopes=scopes)
+            return False, _search_skills(validated, root, writer, search_session, scopes=effective_scopes)
+        return False, _HANDLERS[name](validated, root, expose_skill_root, writer, scopes=effective_scopes)
     except InvalidParams:
         raise
     except _ToolError as refusal:

@@ -150,9 +150,9 @@ def evaluate_library(
     except StateError as error:
         raise EvalStateError(f"skill-crib: library-unavailable: {error.message}") from None
 
+    lexicons = lexicon.load_lexicons(state.lexicons_dir, lexicon_selections)
     if aliases_path is not None:
         index.read_aliases(aliases_path, required=True)
-    lexicons = lexicon.load_lexicons(state.lexicons_dir, lexicon_selections)
     records = None if no_index else _load_index(state, snapshot, lexicons, aliases_path=aliases_path)
     scoped_snapshot = catalog.filter_snapshot(snapshot, normalized_scopes)
     scoped_records = (

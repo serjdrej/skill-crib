@@ -9,6 +9,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from library_builder import write_skill
@@ -651,3 +652,35 @@ def test_state_mode_builtin_lexicon_error_precedes_missing_aliases(library: Path
     assert result.is_error
     assert result.payload["code"] == "internal_error"
     assert "BuiltinLexiconError" in result.payload["message"]
+
+
+def test_stat_fields_classifies_ok_missing_dangling_and_error(monkeypatch, tmp_path):
+    status = SimpleNamespace(st_dev=1, st_ino=2, st_mtime_ns=3, st_size=4, st_mode=5, st_ctime_ns=6)
+
+    monkeypatch.setattr(embed.os, "stat", lambda path: status)
+    assert embed._stat_fields(tmp_path / "file") == ("ok", 1, 2, 3, 4, 5, 6)
+
+    def missing_stat(path):
+        raise FileNotFoundError(path)
+
+    monkeypatch.setattr(embed.os, "stat", missing_stat)
+    monkeypatch.setattr(embed.os, "lstat", lambda path: status)
+    assert embed._stat_fields(tmp_path / "link") == ("dangling", 1, 2, 3, 6)
+
+    def missing_lstat(path):
+        raise FileNotFoundError(path)
+
+    monkeypatch.setattr(embed.os, "lstat", missing_lstat)
+    assert embed._stat_fields(tmp_path / "absent") == ("missing",)
+
+    def denied_lstat(path):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(embed.os, "lstat", denied_lstat)
+    assert embed._stat_fields(tmp_path / "unreadable") == ("error",)
+
+    def denied_stat(path):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(embed.os, "stat", denied_stat)
+    assert embed._stat_fields(tmp_path / "denied") == ("error",)

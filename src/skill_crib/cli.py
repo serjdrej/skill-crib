@@ -12,6 +12,7 @@ the library and local state without writing to either.
 """
 
 import argparse
+import json
 import os
 import sys
 from functools import partial
@@ -83,6 +84,10 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="add skill_root, the skill's absolute directory, to read_skill results (off by default)",
     )
+    listing = commands.add_parser("list", help="list the available skills of a library")
+    listing.add_argument("--library", required=True, type=Path, metavar="DIR", help="the directory that holds the skills")
+    listing.add_argument("--scope", action="append", default=None, metavar="PREFIX", help="list only a skill-id prefix (repeatable)")
+    listing.add_argument("--json", action="store_true", dest="as_json", help="write one machine-readable JSON line")
     index = commands.add_parser("index", help="build the search index for a library")
     index.add_argument("--library", required=True, metavar="DIR", help="the directory that holds the skills")
     index.add_argument(
@@ -99,6 +104,7 @@ def _build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--library", metavar="DIR", help="inspect one library instead of registered state")
     doctor.add_argument("--prune", action="store_true", help="remove eligible residue under the local state root")
     doctor.add_argument("--aliases", metavar="FILE", help="use this aliases.json instead of the state-root file")
+    doctor.add_argument("--json", action="store_true", dest="as_json", help="write one machine-readable JSON line")
     install = commands.add_parser("install", help="register a library in a client's MCP config")
     install.add_argument("--client", required=True, choices=("claude-code", "codex", "opencode"))
     install.add_argument("--library", required=True, metavar="DIR", help="the directory that holds the skills")
@@ -126,6 +132,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     check.add_argument("--library", required=True, metavar="DIR", help="the directory that holds the skills")
     check.add_argument("--sources", required=True, metavar="FILE", help="the JSON source declarations")
+    check.add_argument("--json", action="store_true", dest="as_json", help="write one machine-readable JSON line")
     for command in (serve, index, evaluation, doctor, install):
         command.add_argument(
             "--lexicon", action="append", default=[], metavar="TAG-OR-PATH", help="select a language pack (repeatable)",
@@ -170,12 +177,15 @@ def _settle(stream: TextIO | None) -> None:
         pass  # a stream with no descriptor to redirect has nothing the interpreter could fail to flush
 
 
-def _use_utf8(stream: TextIO | None) -> None:
+def _use_utf8(stream: TextIO | None, *, lf: bool = False) -> None:
     """Diagnostics carry the library's own names: write them as UTF-8 whatever the code page."""
     reconfigure = getattr(stream, "reconfigure", None)
     if reconfigure is not None:
         try:
-            reconfigure(encoding="utf-8", errors="backslashreplace")
+            if lf:
+                reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
+            else:
+                reconfigure(encoding="utf-8", errors="backslashreplace")
         except (OSError, ValueError):
             pass  # a stream that cannot be reconfigured keeps its encoding; _emit escapes what it cannot carry
 
@@ -186,6 +196,54 @@ def _scopes_or_error(command: str, values: list[str] | None) -> tuple[str, ...] 
     except (TypeError, ValueError):
         _emit(sys.stderr, f"skill-crib: {command}: invalid --scope")
         raise SystemExit(EXIT_INVALID_INPUT) from None
+
+
+def _json_line(payload: object) -> str:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _catalog_prefixes(skills: list[catalog.Skill]) -> list[str]:
+    prefixes = set()
+    for skill in skills:
+        parts = skill.id.split("/")
+        for end in range(1, len(parts)):
+            prefixes.add("/".join(parts[:end]))
+    return sorted(prefixes)
+
+
+def _list(arguments: argparse.Namespace) -> int:
+    _use_utf8(sys.stdout, lf=True)
+    _use_utf8(sys.stderr)
+    normalized_scopes = _scopes_or_error("list", arguments.scope)
+    try:
+        snapshot = catalog.scan(arguments.library, include_digests=False)
+    except catalog.LibraryUnavailable as error:
+        _emit(sys.stderr, error.diagnostic)
+        return EXIT_LOCAL_STATE
+    scoped = catalog.filter_snapshot(snapshot, normalized_scopes)
+    skills = sorted(scoped.skills.values(), key=lambda skill: skill.id)
+    if not arguments.as_json:
+        output_ok = True
+        for skill in skills:
+            if not _emit(sys.stdout, skill.id):
+                output_ok = False
+                break
+        return EXIT_OK if output_ok else EXIT_HOST_FAILURE
+    payload = {
+        "schema_version": 1,
+        "skills": [
+            {
+                "id": skill.id,
+                "name": skill.text.name,
+                "description": skill.text.description,
+                "skill_bytes": skill.text.skill_bytes,
+            }
+            for skill in skills
+        ],
+        "unavailable_skill_ids": sorted(scoped.unavailable),
+        "scope_prefixes": _catalog_prefixes(skills),
+    }
+    return EXIT_OK if _emit(sys.stdout, _json_line(payload)) else EXIT_HOST_FAILURE
 
 
 def _serve(
@@ -317,7 +375,7 @@ def _doctor(arguments: argparse.Namespace) -> int:
     from skill_crib import doctor
     from skill_crib.state import StateError
 
-    _use_utf8(sys.stdout)
+    _use_utf8(sys.stdout, lf=arguments.as_json)
     _use_utf8(sys.stderr)
     if arguments.aliases is not None and arguments.library is None:
         _emit(sys.stderr, "skill-crib: doctor: --aliases requires --library")
@@ -328,11 +386,31 @@ def _doctor(arguments: argparse.Namespace) -> int:
         report = doctor.Report()
         report.issue(f"skill-crib: doctor: {error.message}")
     except lexicon.LexiconLoadError as error:
+        if arguments.as_json and not isinstance(error, lexicon.BuiltinLexiconError):
+            for line in error.diagnostics:
+                _emit(sys.stderr, line)
+            payload = {
+                "schema_version": 1,
+                "healthy": False,
+                "findings": [],
+                "input_errors": list(error.diagnostics),
+            }
+            _emit(sys.stdout, _json_line(payload))
+            return EXIT_INVALID_INPUT
         return _report_lexicon_error(error)
     for line in report.input_errors:
         _emit(sys.stderr, line)
-    summary = "issues found" if report.unhealthy or report.input_errors else "healthy"
-    output_ok = all(_emit(sys.stdout, line) for line in [*report.lines, f"skill-crib: doctor: {summary}"])
+    if arguments.as_json:
+        payload = {
+            "schema_version": 1,
+            "healthy": not report.unhealthy and not report.input_errors,
+            "findings": list(report.lines),
+            "input_errors": list(report.input_errors),
+        }
+        output_ok = _emit(sys.stdout, _json_line(payload))
+    else:
+        summary = "issues found" if report.unhealthy or report.input_errors else "healthy"
+        output_ok = all(_emit(sys.stdout, line) for line in [*report.lines, f"skill-crib: doctor: {summary}"])
     if report.input_errors:
         return EXIT_INVALID_INPUT
     if not output_ok:
@@ -381,6 +459,33 @@ def _emit_command_result(result) -> int:
     return result.exit_code
 
 
+def _emit_command_result_json(result) -> int:
+    for line in result.stderr_lines:
+        _emit(sys.stderr, line)
+    output_ok = True
+    if result.exit_code != EXIT_INTERRUPTED:
+        sources = []
+        for outcome in result.outcomes:
+            item = {"id": outcome.source_id, "status": outcome.status, "exit_code": outcome.exit_code}
+            if outcome.detail:
+                item["detail"] = outcome.detail
+            if outcome.locked_revision is not None:
+                item["locked_revision"] = outcome.locked_revision
+            if outcome.remote_revision is not None:
+                item["remote_revision"] = outcome.remote_revision
+            sources.append(item)
+        payload = {
+            "schema_version": 1,
+            "exit_code": result.exit_code,
+            "sources": sources,
+            "errors": list(result.stderr_lines),
+        }
+        output_ok = _emit(sys.stdout, _json_line(payload))
+    if not output_ok and result.exit_code in (EXIT_OK, EXIT_DRIFT):
+        return EXIT_HOST_FAILURE
+    return result.exit_code
+
+
 def _build(arguments: argparse.Namespace) -> int:
     from skill_crib import importer
 
@@ -402,9 +507,12 @@ def _build(arguments: argparse.Namespace) -> int:
 def _check(arguments: argparse.Namespace) -> int:
     from skill_crib import importer
 
-    _use_utf8(sys.stdout)
+    _use_utf8(sys.stdout, lf=arguments.as_json)
     _use_utf8(sys.stderr)
-    return _emit_command_result(importer.run_check(arguments.library, arguments.sources))
+    result = importer.run_check(arguments.library, arguments.sources)
+    if arguments.as_json:
+        return _emit_command_result_json(result)
+    return _emit_command_result(result)
 
 
 def _report_lexicon_error(error: lexicon.LexiconLoadError) -> int:
@@ -428,6 +536,8 @@ def main(argv: list[str] | None = None) -> int:
 def _run(argv: list[str] | None) -> int:
     try:
         arguments = _build_parser().parse_args(argv)
+        if arguments.command == "list":
+            return _list(arguments)
         if arguments.command == "index":
             return _index(arguments.library, arguments.allow_unavailable, arguments.lexicon, arguments.aliases)
         if arguments.command == "eval":

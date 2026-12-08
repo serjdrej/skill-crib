@@ -5,13 +5,13 @@ actually asked for. `serve` reads the library without writing into it, and
 `build` imports declared sources into their destinations; an agent asks for a
 skill by name or by search.
 
-Version `0.2.1` is available from PyPI. Run it with `uvx skill-crib ...`,
+Version `0.2.2` is available from PyPI. Run it with `uvx skill-crib ...`,
 install it as a tool with `uv tool install skill-crib`, or add it as a Python
 dependency with `uv add skill-crib` / `pip install skill-crib`. The tool provides
-`build` to import declared sources, `check` to look for upstream drift, `index`
-to build a search index, `serve` to expose the library through MCP, `eval` to
-measure search quality, `doctor` to inspect local state, and `install` to
-register a library with a client. The behavior of these commands is specified in
+`build` to import declared sources, `check` to look for upstream drift, `list`
+to enumerate library skills, `index` to build a search index, `serve` to expose
+the library through MCP, `eval` to measure search quality, `doctor` to inspect
+local state, and `install` to register a library with a client. The behavior of these commands is specified in
 `docs/contracts.md`.
 
 ## Building a library from declared sources
@@ -42,14 +42,34 @@ require SSH (`ssh://` or `git@host:path`) with the host already present in
 ## Checking declared sources for drift
 
 ```
-skill-crib check --library <library> --sources <sources.json>
+skill-crib check --library <library> --sources <sources.json> [--json]
 ```
 
 `check` only reads the library, state, and declared remote revisions. It reports
 `up-to-date`, `drift`, `not-imported`, `refused-policy`, `remote-error`, or
 `local-state-error` for each source. With no refusal or failure it exits 0 when
 everything is up to date and 3 when drift or a missing import is found; drift is
-a finding, not an error.
+a finding, not an error. Add `--json` for one machine-readable line containing
+the aggregate exit code, per-source outcomes with imported and resolved
+revisions where known, and the same diagnostics as an `errors` array. The human
+output remains the default.
+
+## Listing library contents
+
+```
+skill-crib list --library <library> [--scope <prefix>]... [--json]
+```
+
+`list` is read-only: it scans the library without reading or creating the
+tool's state root, lock files, registry, or index. Plain output is one sorted
+skill id per line; an empty selection produces no output. `--scope` uses the
+same exact-id or whole-segment filtering as `serve`.
+
+Add `--json` for one machine-readable line with `schema_version`, sorted
+`skills` entries (`id`, `name`, `description`, `skill_bytes`), sorted
+`unavailable_skill_ids`, and sorted non-leaf `scope_prefixes` derived from the
+listed skills. A bad scope exits 1, an unavailable library exits 5, loss of
+stdout exits 4, an internal defect exits 7, and interruption exits 130.
 
 The shared exit codes are 0 for success, 1 for invalid input, 2 for a policy
 refusal, 3 for drift found by `check`, 4 for a remote or host failure, 5 for
@@ -84,13 +104,13 @@ skill-crib serve --library <library> [--scope <prefix>]... [--aliases <file>]
     [--instructions-note <text>] [--expose-skill-root] [--lexicon <tag-or-json-path>]
 ```
 
-`skill-crib --version` prints `skill-crib 0.2.1` and exits 0.
+`skill-crib --version` prints `skill-crib 0.2.2` and exits 0.
 
 The PyPI distribution is the default way to run the server. The direct command
 is:
 
 ```
-uvx skill-crib==0.2.1 serve --library <absolute path to the library>
+uvx skill-crib==0.2.2 serve --library <absolute path to the library>
 ```
 
 The client starts the server from a working directory of its own choosing, so
@@ -106,7 +126,7 @@ shape; `command` is one array, program first):
     "skills": {
       "type": "local",
       "command": [
-        "uvx", "skill-crib==0.2.1",
+        "uvx", "skill-crib==0.2.2",
         "serve", "--library", "<absolute path to the library>"
       ],
       "enabled": true
@@ -124,7 +144,7 @@ Desktop) take the same command split into `command` and `args`:
     "skills": {
       "command": "uvx",
       "args": [
-        "skill-crib==0.2.1",
+        "skill-crib==0.2.2",
         "serve", "--library", "<absolute path to the library>"
       ]
     }
@@ -140,7 +160,7 @@ contains spaces. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend
 [mcp_servers.skill_crib]
 command = "uvx"
 args = [
-  "skill-crib==0.2.1", "serve", "--library",
+  "skill-crib==0.2.2", "serve", "--library",
   "/absolute/path/to/skill library",
 ]
 startup_timeout_sec = 30
@@ -150,7 +170,7 @@ You can register the same server from the command line with the default startup
 timeout.
 
 ```sh
-codex mcp add skill_crib -- uvx skill-crib==0.2.1 serve --library "/absolute/path/to/skill library"
+codex mcp add skill_crib -- uvx skill-crib==0.2.2 serve --library "/absolute/path/to/skill library"
 ```
 
 On Windows, use absolute paths such as `C:/path with spaces/skill library`.
@@ -218,7 +238,7 @@ Run it with the wheel path as an absolute path:
 uvx --from "<absolute path to the built wheel>" skill-crib serve --library "<absolute path to the library>"
 ```
 
-In the client configurations above, replace the `skill-crib==0.2.1` argument
+In the client configurations above, replace the `skill-crib==0.2.2` argument
 with the three arguments `--from`, `<absolute path to the built wheel>`,
 `skill-crib`.
 
@@ -281,7 +301,7 @@ The file format is defined in the [evaluation cases schema](https://github.com/s
 ## Checking local state
 
 ```
-skill-crib doctor [--library <library>] [--aliases <file>] [--lexicon <tag-or-json-path>]... [--prune]
+skill-crib doctor [--library <library>] [--aliases <file>] [--lexicon <tag-or-json-path>]... [--prune] [--json]
 ```
 
 With `--library`, doctor checks skill discovery, index freshness, language
@@ -292,7 +312,10 @@ input error. Without `--library`, doctor checks registered libraries and
 reports orphaned or unregistered state. The default is read-only. Add
 `--prune` to remove eligible residue under the state root, such as abandoned
 fetches and completed journals. Doctor keeps active transactions and their
-recovery material. An unresolved state problem exits 5.
+recovery material. An unresolved state problem exits 5. Add `--json` for one
+machine-readable line containing `schema_version`, `healthy`, `findings`, and
+`input_errors`; diagnostics continue to use stderr and the exit-code priority
+is unchanged.
 
 ## Registering a library with an MCP client
 
@@ -303,7 +326,7 @@ skill-crib install --client <claude-code|codex|opencode> --library <library>
     [--expose-skill-root] [--lexicon <tag-or-json-path>]... [--dry-run]
 ```
 
-Install registers one server entry with `uvx`. Use `--from skill-crib==0.2.1`
+Install registers one server entry with `uvx`. Use `--from skill-crib==0.2.2`
 to pin that published version, or `--from <path to a locally built wheel>` for
 local development. Set `--name` to a distinct value for each additional library.
 The command discovers the client's user config,

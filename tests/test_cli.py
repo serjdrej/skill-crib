@@ -2179,8 +2179,63 @@ def test_the_built_wheel_declares_only_pyyaml_and_serves(tmp_path):
         [str(command), "--version"], capture_output=True, cwd=tmp_path, env=clean_environment(), timeout=60
     )
     assert versioned.returncode == 0
-    assert versioned.stdout == b"skill-crib 0.2.1" + bytes([10])
+    assert versioned.stdout == b"skill-crib 0.2.2" + bytes([10])
     library = make_library(tmp_path / "library")
+    listed = subprocess.run(
+        [str(command), "list", "--library", str(library), "--json"],
+        capture_output=True,
+        cwd=tmp_path,
+        env=clean_environment(),
+        timeout=60,
+    )
+    assert listed.returncode == 0, listed.stderr
+    assert listed.stderr == b""
+    assert listed.stdout.endswith(b"\n") and b"\r\n" not in listed.stdout
+    listed_lines = listed.stdout.decode("utf-8").splitlines()
+    assert len(listed_lines) == 1
+    listing = json.loads(listed_lines[0])
+    assert listing["schema_version"] == 1
+    assert [item["id"] for item in listing["skills"]] == ["alpha", "навык"]
+    assert listing["unavailable_skill_ids"] == ["broken"]
+    assert listing["scope_prefixes"] == []
+
+    plain_listed = subprocess.run(
+        [str(command), "list", "--library", str(library)],
+        capture_output=True,
+        cwd=tmp_path,
+        env=clean_environment(),
+        timeout=60,
+    )
+    assert plain_listed.returncode == 0, plain_listed.stderr
+    assert plain_listed.stdout.endswith(b"\n") and b"\r\n" not in plain_listed.stdout
+    assert plain_listed.stdout.splitlines() == [b"alpha", "навык".encode("utf-8")]
+
+    diagnosed = subprocess.run(
+        [str(command), "doctor", "--library", str(library), "--json"],
+        capture_output=True,
+        cwd=tmp_path,
+        env=clean_environment(),
+        timeout=60,
+    )
+    assert diagnosed.returncode in (0, 5), diagnosed.stderr
+    assert diagnosed.stdout.endswith(b"\n") and b"\r\n" not in diagnosed.stdout
+    assert json.loads(diagnosed.stdout.decode("utf-8"))["schema_version"] == 1
+
+    sources_file = tmp_path / "sources.json"
+    sources_file.write_text(json.dumps({
+        "schema_version": 1,
+        "sources": [{"id": "alpha", "url": "https://example.test/repo.git", "destination": "vendor/alpha"}],
+    }), encoding="utf-8")
+    checked = subprocess.run(
+        [str(command), "check", "--library", str(library), "--sources", str(sources_file), "--json"],
+        capture_output=True,
+        cwd=tmp_path,
+        env=clean_environment(),
+        timeout=60,
+    )
+    assert checked.returncode == 3, checked.stderr
+    assert checked.stdout.endswith(b"\n") and b"\r\n" not in checked.stdout
+    assert json.loads(checked.stdout.decode("utf-8"))["exit_code"] == 3
     done = subprocess.run(
         [str(command), "serve", "--library", str(library)],
         input=lines_of(INITIALIZE, rpc("tools/list", 1)),
@@ -2248,7 +2303,7 @@ def test_version_prints_exactly_and_exits_zero(monkeypatch):
     monkeypatch.setattr(sys, "stdout", stdout)
     monkeypatch.setattr(sys, "stderr", io.StringIO())
     assert cli.main(["--version"]) == 0
-    assert stdout.getvalue() == "skill-crib 0.2.1\n"
+    assert stdout.getvalue() == "skill-crib 0.2.2\n"
 
 
 def test_version_reports_lost_stdout_as_host_failure(monkeypatch):
@@ -2411,3 +2466,336 @@ def test_serve_missing_explicit_aliases_never_matches_null_or_legacy_index(monke
     assert not any("aliases-invalid" in line for line in out.stderr.splitlines())
     assert tool_object(out.replies[1])["skills"] == []
     assert "index-stale" in out.stderr
+
+
+# --- skill-crib list and machine-readable command output ---------------------
+
+
+def one_json_line(stdout: str):
+    assert stdout.endswith("\n")
+    lines = stdout.splitlines()
+    assert len(lines) == 1
+    payload = json.loads(lines[0])
+    assert lines[0] == json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return payload
+
+
+def make_list_library(root: Path) -> None:
+    write_skill(root, "core/ui/forms", name="Forms", description="Form handling")
+    write_skill(root, "core/ui/actions", name="Actions", description="UI actions")
+    write_skill(root, "core-extra/tool", name="Tool", description="Neighbor")
+    write_skill(root, "shared/tool", name="Shared", description="Shared tool")
+    write_skill(root, "alpha", name="Alpha", description="Root skill")
+    write_skill(root, "broken/nested", raw=b"not front matter")
+
+
+def list_payload_entry(library: Path, skill_id: str, name: str, description: str) -> dict:
+    return {
+        "id": skill_id,
+        "name": name,
+        "description": description,
+        "skill_bytes": len((library / skill_id / "SKILL.md").read_bytes()),
+    }
+
+
+def test_list_plain_output_is_sorted_and_never_touches_state(tmp_path, monkeypatch):
+    library = tmp_path / "library"
+    make_list_library(library)
+
+    def forbidden_state(*args, **kwargs):
+        raise AssertionError("list must not use local state")
+
+    monkeypatch.setattr(state, "LibraryState", forbidden_state)
+    monkeypatch.setattr(state, "resolve_state_root", forbidden_state)
+    before = snapshot(tmp_path)
+    code, stdout, stderr = call_command(monkeypatch, ["list", "--library", str(library)])
+    assert (code, stderr) == (0, "")
+    assert stdout.splitlines() == [
+        "alpha", "core-extra/tool", "core/ui/actions", "core/ui/forms", "shared/tool",
+    ]
+    assert stdout.endswith("\n")
+    assert snapshot(tmp_path) == before
+
+
+def test_list_json_output_is_one_compact_contract_line(tmp_path, monkeypatch):
+    library = tmp_path / "library"
+    make_list_library(library)
+    code, stdout, stderr = call_command(monkeypatch, ["list", "--library", str(library), "--json"])
+    assert (code, stderr) == (0, "")
+    payload = one_json_line(stdout)
+    assert list(payload) == ["schema_version", "skills", "unavailable_skill_ids", "scope_prefixes"]
+    assert payload == {
+        "schema_version": 1,
+        "skills": [
+            list_payload_entry(library, "alpha", "Alpha", "Root skill"),
+            list_payload_entry(library, "core-extra/tool", "Tool", "Neighbor"),
+            list_payload_entry(library, "core/ui/actions", "Actions", "UI actions"),
+            list_payload_entry(library, "core/ui/forms", "Forms", "Form handling"),
+            list_payload_entry(library, "shared/tool", "Shared", "Shared tool"),
+        ],
+        "unavailable_skill_ids": ["broken/nested"],
+        "scope_prefixes": ["core", "core-extra", "core/ui", "shared"],
+    }
+    for item in payload["skills"]:
+        assert list(item) == ["id", "name", "description", "skill_bytes"]
+
+
+@pytest.mark.parametrize(
+    ("scopes", "expected"),
+    [
+        (["core"], ["core/ui/actions", "core/ui/forms"]),
+        (["core/ui", "alpha", "core/ui"], ["alpha", "core/ui/actions", "core/ui/forms"]),
+        (["core/ui/forms"], ["core/ui/forms"]),
+        (["absent"], []),
+    ],
+)
+def test_list_scope_filtering_and_prefix_derivation(tmp_path, monkeypatch, scopes, expected):
+    library = tmp_path / "library"
+    make_list_library(library)
+    argv = ["list", "--library", str(library), "--json"]
+    for scope in scopes:
+        argv.extend(["--scope", scope])
+    code, stdout, stderr = call_command(monkeypatch, argv)
+    assert (code, stderr) == (0, "")
+    payload = one_json_line(stdout)
+    assert [item["id"] for item in payload["skills"]] == expected
+    assert payload["unavailable_skill_ids"] == []
+    assert payload["scope_prefixes"] == sorted({
+        "/".join(skill_id.split("/")[:end])
+        for skill_id in expected
+        for end in range(1, len(skill_id.split("/")))
+    })
+
+
+def test_list_empty_library_plain_and_json(tmp_path, monkeypatch):
+    library = tmp_path / "library"
+    library.mkdir()
+    code, stdout, stderr = call_command(monkeypatch, ["list", "--library", str(library)])
+    assert (code, stdout, stderr) == (0, "", "")
+    code, stdout, stderr = call_command(monkeypatch, ["list", "--library", str(library), "--json"])
+    assert (code, stderr) == (0, "")
+    assert one_json_line(stdout) == {
+        "schema_version": 1, "skills": [], "unavailable_skill_ids": [], "scope_prefixes": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("argv", "code", "stderr"),
+    [
+        (["list", "--library", "library", "--scope", "bad//scope"], 1, "skill-crib: list: invalid --scope\n"),
+        (["list", "--library", "missing-library"], 5, "skill-crib: library-unavailable: the library root is missing\n"),
+    ],
+)
+def test_list_input_and_library_failures(tmp_path, monkeypatch, argv, code, stderr):
+    argv = [str(tmp_path / item) if item in {"library", "missing-library"} else item for item in argv]
+    if argv[2].endswith("library") and not argv[2].endswith("missing-library"):
+        (tmp_path / "library").mkdir()
+    assert call_command(monkeypatch, argv) == (code, "", stderr)
+
+
+@pytest.mark.parametrize("json_flag", [[], ["--json"]])
+def test_list_stdout_loss_exits_4(tmp_path, monkeypatch, json_flag):
+    library = tmp_path / "library"
+    make_list_library(library)
+    code, stdout, stderr = call_command(
+        monkeypatch, ["list", "--library", str(library), *json_flag], stdout=failing_stdout("missing")
+    )
+    assert (code, stdout, stderr) == (4, "", "")
+
+
+def run_check_json(monkeypatch, result):
+    from skill_crib import importer
+
+    monkeypatch.setattr(importer, "run_check", lambda library, sources: result)
+    return call_command(monkeypatch, ["check", "--library", "library", "--sources", "sources.json", "--json"])
+
+
+def test_check_json_exact_up_to_date_payload(monkeypatch):
+    from skill_crib import importer
+
+    revision = "a" * 40
+    result = importer.CommandResult(
+        exit_code=0,
+        outcomes=[importer.SourceOutcome(
+            "alpha", "up-to-date", 0, locked_revision=revision, remote_revision=revision,
+        )],
+    )
+    code, stdout, stderr = run_check_json(monkeypatch, result)
+    assert (code, stderr) == (0, "")
+    payload = one_json_line(stdout)
+    assert list(payload) == ["schema_version", "exit_code", "sources", "errors"]
+    assert payload == {
+        "schema_version": 1,
+        "exit_code": 0,
+        "sources": [{
+            "id": "alpha", "status": "up-to-date", "exit_code": 0,
+            "locked_revision": revision, "remote_revision": revision,
+        }],
+        "errors": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("outcome", "aggregate", "expected"),
+    [
+        (("beta", "drift", 3, "", "1" * 40, "2" * 40), 3, {
+            "id": "beta", "status": "drift", "exit_code": 3,
+            "locked_revision": "1" * 40, "remote_revision": "2" * 40,
+        }),
+        (("beta", "not-imported", 3, "", None, None), 3, {
+            "id": "beta", "status": "not-imported", "exit_code": 3,
+        }),
+        (("beta", "refused-policy", 2, "policy detail", None, None), 2, {
+            "id": "beta", "status": "refused-policy", "exit_code": 2, "detail": "policy detail",
+        }),
+        (("beta", "remote-error", 4, "remote detail", "1" * 40, None), 4, {
+            "id": "beta", "status": "remote-error", "exit_code": 4, "detail": "remote detail",
+            "locked_revision": "1" * 40,
+        }),
+    ],
+)
+def test_check_json_optional_fields_and_failure_exits(monkeypatch, outcome, aggregate, expected):
+    from skill_crib import importer
+
+    source, status, code, detail, locked, remote = outcome
+    result = importer.CommandResult(
+        exit_code=aggregate,
+        outcomes=[importer.SourceOutcome(
+            source, status, code, detail, locked_revision=locked, remote_revision=remote,
+        )],
+    )
+    got_code, stdout, stderr = run_check_json(monkeypatch, result)
+    assert (got_code, stderr) == (aggregate, "")
+    payload = one_json_line(stdout)
+    assert payload["exit_code"] == aggregate
+    assert payload["sources"] == [expected]
+    assert payload["errors"] == []
+
+
+def test_check_json_errors_mirror_stderr(monkeypatch):
+    from skill_crib import importer
+
+    result = importer.CommandResult(exit_code=1, stderr_lines=["input error"])
+    code, stdout, stderr = run_check_json(monkeypatch, result)
+    assert (code, stderr) == (1, "input error\n")
+    assert one_json_line(stdout) == {"schema_version": 1, "exit_code": 1, "sources": [], "errors": ["input error"]}
+
+
+def test_check_json_preflight_error_and_local_state_error(tmp_path, monkeypatch):
+    library = tmp_path / "library"
+    library.mkdir()
+    sources = tmp_path / "sources.json"
+    sources.write_text("{", encoding="utf-8")
+    code, stdout, stderr = call_command(
+        monkeypatch, ["check", "--library", str(library), "--sources", str(sources), "--json"]
+    )
+    assert code == 1
+    payload = one_json_line(stdout)
+    assert payload["exit_code"] == 1 and payload["sources"] == []
+    assert payload["errors"] == stderr.splitlines() and stderr
+
+    sources.write_text(json.dumps({
+        "schema_version": 1,
+        "sources": [{"id": "alpha", "url": "https://example.test/repo.git", "destination": "vendor/alpha"}],
+    }), encoding="utf-8")
+    code, stdout, stderr = call_command(
+        monkeypatch, ["check", "--library", str(tmp_path / "missing"), "--sources", str(sources), "--json"]
+    )
+    assert code == 5
+    payload = one_json_line(stdout)
+    assert payload["exit_code"] == 5 and payload["errors"] == stderr.splitlines() and stderr
+
+
+@pytest.mark.parametrize("result_code", [0, 3])
+def test_check_json_stdout_loss_maps_successful_results_to_4(monkeypatch, result_code):
+    from skill_crib import importer
+
+    outcome = importer.SourceOutcome("alpha", "up-to-date" if result_code == 0 else "drift", result_code)
+    result = importer.CommandResult(exit_code=result_code, outcomes=[outcome])
+    monkeypatch.setattr(importer, "run_check", lambda library, sources: result)
+    code, stdout, stderr = call_command(
+        monkeypatch,
+        ["check", "--library", "library", "--sources", "sources.json", "--json"],
+        stdout=failing_stdout("missing"),
+    )
+    assert (code, stdout, stderr) == (4, "", "")
+
+
+def test_check_json_interrupted_writes_no_stdout(monkeypatch):
+    from skill_crib import importer
+
+    result = importer.CommandResult(exit_code=130, stderr_lines=["interrupted"])
+    code, stdout, stderr = run_check_json(monkeypatch, result)
+    assert (code, stdout, stderr) == (130, "", "interrupted\n")
+
+
+def test_doctor_json_healthy_and_prune(monkeypatch, index_library):
+    library, _ = index_library
+    assert call_index(monkeypatch, library).code == 0
+    for extra in ([], ["--prune"]):
+        code, stdout, stderr = call_command(monkeypatch, ["doctor", "--library", str(library), *extra, "--json"])
+        assert (code, stderr) == (0, "")
+        assert one_json_line(stdout) == {
+            "schema_version": 1, "healthy": True, "findings": [], "input_errors": [],
+        }
+
+
+def test_doctor_json_findings_exit_5(monkeypatch, index_library):
+    library, _ = index_library
+    code, stdout, stderr = call_command(monkeypatch, ["doctor", "--library", str(library), "--json"])
+    assert (code, stderr) == (5, "")
+    payload = one_json_line(stdout)
+    assert payload["schema_version"] == 1
+    assert payload["healthy"] is False
+    assert payload["input_errors"] == []
+    assert payload["findings"] and all(type(line) is str for line in payload["findings"])
+
+
+def test_doctor_json_aliases_error_is_input_error(monkeypatch, index_library):
+    library, paths = index_library
+    paths.aliases_path.parent.mkdir(parents=True, exist_ok=True)
+    paths.aliases_path.write_text("{", encoding="utf-8")
+    code, stdout, stderr = call_command(monkeypatch, ["doctor", "--library", str(library), "--json"])
+    assert code == 1
+    payload = one_json_line(stdout)
+    assert payload["healthy"] is False
+    assert payload["input_errors"] == stderr.splitlines()
+    assert any("aliases-invalid" in line for line in payload["input_errors"])
+
+
+def test_doctor_json_user_lexicon_error_shape(tmp_path, monkeypatch):
+    library = tmp_path / "library"
+    write_skill(library, "alpha")
+    pack = tmp_path / "bad.json"
+    pack.write_text("{", encoding="utf-8")
+    code, stdout, stderr = call_command(
+        monkeypatch, ["doctor", "--library", str(library), "--lexicon", str(pack), "--json"]
+    )
+    assert code == 1
+    payload = one_json_line(stdout)
+    assert payload["schema_version"] == 1
+    assert payload["healthy"] is False
+    assert payload["findings"] == []
+    assert payload["input_errors"] == stderr.splitlines() and stderr
+
+
+def test_doctor_json_aliases_without_library_has_no_stdout(monkeypatch):
+    code, stdout, stderr = call_command(monkeypatch, ["doctor", "--aliases", "aliases.json", "--json"])
+    assert (code, stdout, stderr) == (1, "", "skill-crib: doctor: --aliases requires --library\n")
+
+
+def test_doctor_json_output_and_input_error_priorities(monkeypatch, index_library):
+    library, paths = index_library
+    assert call_index(monkeypatch, library).code == 0
+    code, stdout, stderr = call_command(
+        monkeypatch, ["doctor", "--library", str(library), "--json"], stdout=failing_stdout("missing")
+    )
+    assert (code, stdout, stderr) == (4, "", "")
+
+    paths.aliases_path.parent.mkdir(parents=True, exist_ok=True)
+    paths.aliases_path.write_text("{", encoding="utf-8")
+    code, stdout, stderr = call_command(
+        monkeypatch, ["doctor", "--library", str(library), "--json"], stdout=failing_stdout("missing")
+    )
+    assert code == 1
+    assert stdout == "" and "aliases-invalid" in stderr

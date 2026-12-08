@@ -34,6 +34,9 @@ class SourceOutcome:
     source_id: str
     status: str
     exit_code: int
+    detail: str = ""
+    locked_revision: str | None = None
+    remote_revision: str | None = None
 
 
 @dataclass
@@ -43,8 +46,17 @@ class CommandResult:
     stderr_lines: list[str] = field(default_factory=list)
     outcomes: list[SourceOutcome] = field(default_factory=list)
 
-    def add(self, source: str, status: str, code: int, detail: str = "") -> None:
-        self.outcomes.append(SourceOutcome(source, status, code))
+    def add(
+        self,
+        source: str,
+        status: str,
+        code: int,
+        detail: str = "",
+        *,
+        locked_revision: str | None = None,
+        remote_revision: str | None = None,
+    ) -> None:
+        self.outcomes.append(SourceOutcome(source, status, code, detail, locked_revision, remote_revision))
         suffix = f": {detail}" if detail else ""
         self.stdout_lines.append(f"{status}: source {escape(source)}{suffix}")
 
@@ -127,11 +139,12 @@ def _journal_detail(error: journal.JournalError) -> str:
 
 def _error(
     result: CommandResult, source_id: str, error: Exception, *, check: bool = False,
+    locked_revision: str | None = None,
 ) -> None:
     if isinstance(error, (manifest.ManifestInvalidated, fetcher.SourcePathRefused)):
         result.add(source_id, "refused-policy" if check else "refused", 2, str(error))
     elif isinstance(error, fetcher.RemoteFetchError):
-        result.add(source_id, "remote-error", 4, str(error))
+        result.add(source_id, "remote-error", 4, str(error), locked_revision=locked_revision)
     elif isinstance(error, fetcher.InternalError):
         result.add(source_id, "internal-error", 7, str(error))
     elif isinstance(error, (journal.JournalError, StateError, OSError)):
@@ -617,12 +630,12 @@ def run_check(library: str | os.PathLike[str], sources_path: str | os.PathLike[s
                 try:
                     revision, _ = fetcher.resolve_revision(source["url"], source.get("ref"))
                 except _SOURCE_ERRORS as error:
-                    _error(result, source_id, error, check=True)
+                    _error(result, source_id, error, check=True, locked_revision=record["revision"])
                 else:
                     if revision == record["revision"]:
-                        result.add(source_id, "up-to-date", 0)
+                        result.add(source_id, "up-to-date", 0, locked_revision=record["revision"], remote_revision=revision)
                     else:
-                        result.add(source_id, "drift", 3)
+                        result.add(source_id, "drift", 3, locked_revision=record["revision"], remote_revision=revision)
         for source_id, error in errors.items():
             result.stderr_lines.append(f"local-state-error: source {escape(source_id)}: {_journal_detail(error)}")
         return _finish(result, check=True, extra=(error.exit_code for error in errors.values()))

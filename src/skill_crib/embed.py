@@ -212,12 +212,21 @@ def _schema_with_names(value: Any, names: Mapping[str, str]) -> Any:
     return value
 
 
-def _stat_fields(path: Path) -> tuple[int | None, ...]:
+def _stat_fields(path: Path) -> tuple[object, ...]:
     try:
         status = os.stat(path)
+    except FileNotFoundError:
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            return ("missing",)
+        except (OSError, ValueError):
+            return ("error",)
+        return ("dangling", info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
     except (OSError, ValueError):
-        return (None,) * 6
+        return ("error",)
     return (
+        "ok",
         status.st_dev,
         status.st_ino,
         status.st_mtime_ns,

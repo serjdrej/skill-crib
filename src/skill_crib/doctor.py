@@ -375,7 +375,7 @@ def _inspect_index(
     packs: lexicon.LexiconSet,
     report: Report,
     *,
-    aliases_path: Path | None = None,
+    aliases_path: str | os.PathLike[str] | None = None,
 ) -> None:
     try:
         snapshot = catalog.scan(library, include_digests=True)
@@ -555,7 +555,7 @@ def _inspect_library(
     *,
     prune: bool,
     orphan: state.LibraryRecord | None = None,
-    aliases_path: Path | None = None,
+    aliases_path: str | os.PathLike[str] | None = None,
 ) -> None:
     label = paths.key
     try:
@@ -680,7 +680,7 @@ def inspect(
     selections: list[str],
     *,
     prune: bool,
-    aliases_path: Path | None = None,
+    aliases_path: str | os.PathLike[str] | None = None,
 ) -> Report:
     if aliases_path is not None and library is None:
         raise ValueError("--aliases requires --library")

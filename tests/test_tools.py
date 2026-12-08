@@ -1354,3 +1354,33 @@ def test_search_session_scopes_filter_results_and_unavailable_when_call_tool_doe
     assert not is_error
     assert [skill["id"] for skill in payload["skills"]] == ["core/tool"]
     assert payload["unavailable_skill_ids"] == []
+
+
+def test_search_session_scopes_apply_to_read_tools_when_call_tool_omits_scopes(tmp_path):
+    root = tmp_path / "library"
+    write_skill(root, "core/tool", name="Core", description="Usage", resources={"notes.txt": b"core\n"})
+    write_skill(root, "other/tool", name="Other", description="Usage", resources={"notes.txt": b"other\n"})
+    session = search.SearchSession(scopes=("core",), state_root=tmp_path / "state")
+
+    for tool, arguments in (
+        ("read_skill", {"skill_id": "core/tool"}),
+        ("read_skill_resource", {"skill_id": "core/tool", "relative_path": "notes.txt"}),
+    ):
+        is_error, payload = tools.call_tool(
+            tool, arguments, root=root, expose_skill_root=False, search_session=session
+        )
+        assert not is_error, payload
+    for tool, arguments in (
+        ("read_skill", {"skill_id": "other/tool"}),
+        ("read_skill_resource", {"skill_id": "other/tool", "relative_path": "notes.txt"}),
+    ):
+        is_error, payload = tools.call_tool(
+            tool, arguments, root=root, expose_skill_root=False, search_session=session
+        )
+        assert is_error and payload == {"code": "unknown_skill", "message": tools.UNKNOWN_SKILL_MESSAGE}
+
+    is_error, payload = tools.call_tool(
+        "read_skill", {"skill_id": "other/tool"}, root=root, expose_skill_root=False,
+        search_session=session, scopes=("other",),
+    )
+    assert not is_error and payload["id"] == "other/tool"

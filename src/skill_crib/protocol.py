@@ -265,8 +265,8 @@ class _Session:
         self.root = root
         self.expose_skill_root = expose_skill_root
         self.search_session = search_session if search_session is not None else search.SearchSession()
-        self.scopes = scopes
-        self.instructions = build_instructions(scopes, instructions_note)
+        self.scopes = self.search_session.scopes if scopes is None else scopes
+        self.instructions = build_instructions(self.scopes, instructions_note)
         self.negotiated: str | None = None  # the legacy version an `initialize` negotiated
 
     # -- stderr ------------------------------------------------------------

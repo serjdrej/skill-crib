@@ -22,7 +22,7 @@ from library_builder import write_skill
 from test_contracts import CONTRACTS, validator
 
 import skill_crib
-from skill_crib import index, protocol, rules, tools
+from skill_crib import index, protocol, rules, search, tools
 
 ROOT = Path(__file__).resolve().parent.parent
 PROTOCOL_SOURCE = ROOT / "src" / "skill_crib" / "protocol.py"
@@ -1647,3 +1647,14 @@ def test_instructions_note_strips_edges_and_accepts_300_characters():
     assert protocol.validate_instructions_note("x" * 300) == "x" * 300
     with pytest.raises(ValueError):
         protocol.validate_instructions_note(None)
+
+
+def test_session_instructions_use_search_session_scopes_and_explicit_scopes_win(tmp_path):
+    session = search.SearchSession(scopes=("core",), state_root=tmp_path / "state")
+    transport = protocol._Session(io.StringIO(), tmp_path, False, search_session=session)
+    assert transport.scopes == ("core",)
+    assert transport.instructions == protocol.build_instructions(("core",), None)
+
+    explicit = protocol._Session(io.StringIO(), tmp_path, False, search_session=session, scopes=("other",))
+    assert explicit.scopes == ("other",)
+    assert explicit.instructions == protocol.build_instructions(("other",), None)

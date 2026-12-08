@@ -1570,7 +1570,7 @@ recall and mean rank as `n/a`; the false-answer count is still defined.
 | Exit | `index` | `eval` |
 |---|---|---|
 | 0 | Index built and registry updated | Evaluation completed |
-| 1 | Bad arguments, invalid user language pack or invalid `aliases.json` | Bad arguments, invalid `--queries` file or invalid user language pack |
+| 1 | Bad arguments, invalid user language pack or invalid `aliases.json` | Bad arguments, invalid `--queries` file, invalid user language pack, or invalid `aliases.json` |
 | 4 | — | The report could not be written to stdout |
 | 5 | Unusable library or registry (including key collision), forbidden state path or unwritable state root, library lock unavailable, serialized index exceeds 64 MiB, or unavailable skills without `--allow-unavailable` | Unusable library or registry (including key collision), forbidden state path, or a missing, unusable or entirely stale index when `--no-index` is absent |
 | 7 | Internal defect, including an invalid shipped pack | Internal defect, including an invalid shipped pack |
@@ -1606,11 +1606,52 @@ the MCP result ID grammar and must be NFC Unicode text
 must be free of lone surrogates (`aliases.phrase-not-text` and
 `eval-queries.query-not-text`).
 
+## Listing a library
+
+`skill-crib list --library <dir> [--scope <prefix>]... [--json]` is a read-only
+catalog listing. It scans only the library: it does not read or create the
+state root, the registry, a library lock, a search index, or any other local
+state. An unavailable library is reported on stderr and exits 5.
+
+Without `--json`, stdout is one available skill identifier per line, sorted by
+identifier, each ending in LF. An empty library or empty scope selection
+produces no stdout. Repeated `--scope` uses the same exact-id or whole-segment
+filtering as `serve`; an invalid scope exits 1 before scanning.
+
+With `--json`, stdout is exactly one compact UTF-8 JSON line ending in LF. The
+object is:
+
+```json
+{"schema_version":1,"skills":[],"unavailable_skill_ids":[],"scope_prefixes":[]}
+```
+
+`skills` is sorted by `id`. Each entry contains exactly `id`, `name`,
+`description`, and `skill_bytes` (the exact byte length of that skill's
+`SKILL.md`). `unavailable_skill_ids` is sorted and contains unavailable
+identifiers in the active scopes. `scope_prefixes` is the sorted list of
+unique proper, non-leaf path prefixes of the identifiers in `skills`: for
+example `core/ui/forms` contributes `core` and `core/ui`, while a root-level
+`alpha` contributes none. Out-of-scope and unavailable skills contribute no
+prefix.
+
+A loss of stdout exits 4. An internal defect exits 7 and interruption exits
+130. `list` does not use exits 2, 3, or 6.
+
 ## `doctor` and `doctor --prune`
 
-`skill-crib doctor [--library <dir>] [--lexicon <tag-or-path>]... [--prune]`
+`skill-crib doctor [--library <dir>] [--lexicon <tag-or-path>]... [--prune] [--json]`
 reports findings and a summary on stdout. Diagnostics escape untrusted names
 as under "The library", Start-up. Fatal input diagnostics go to stderr.
+
+With `--json`, stdout is exactly one compact UTF-8 JSON line ending in LF:
+`schema_version` is 1, `healthy` is false when input errors or findings make
+doctor unhealthy, `findings` is the report's finding lines without the human
+summary, and `input_errors` is the stderr input diagnostics. Diagnostics still
+go to stderr unchanged. A user language-pack input error produces
+`{"schema_version":1,"healthy":false,"findings":[],"input_errors":[...]}` and
+exits 1. `doctor --aliases` without `--library` remains a plain usage error
+with no stdout. A shipped-pack defect remains an internal error with no JSON
+result. Plain output is unchanged when `--json` is absent.
 
 `doctor` alone is read-only in both the library and the state root. With
 `--library`, it checks registry ownership and state path overlap, scans the
@@ -1879,7 +1920,7 @@ constructed and copied out.
 
 ## Exit codes
 
-Every command in Stages 1 to 4 exits with one of these codes and no other.
+Every command exits with one of these codes and no other.
 
 | Code | Meaning |
 |---|---|
@@ -2003,8 +2044,8 @@ never left to how the platform reports a signal death.
 Step 5 defines the Stage 3 v1 CLI. Both
 `skill-crib build --library <dir> --sources <file>` and
 `skill-crib check --library <dir> --sources <file>` require the two flags.
-The registry supplies no default for the library. `check` accepts no mode
-flags or modifiers.
+The registry supplies no default for the library. `check` accepts no importer
+mode flags; `--json` changes only the encoding of its output.
 
 | Primary mode of `build` | Permitted modifiers |
 |---|---|
@@ -2095,6 +2136,17 @@ has status `not-imported`.
 | `refused-policy` | A policy check refused the source. |
 | `remote-error` | The remote step failed. |
 | `local-state-error` | Required local tool state is unusable for this source. |
+
+With `--json`, stdout is exactly one compact UTF-8 JSON line ending in LF,
+while stderr is unchanged. The object contains `schema_version` 1, the
+aggregate `exit_code`, `sources`, and `errors` (the stderr lines). Each source
+entry contains `id`, `status`, and `exit_code`; it includes non-empty `detail`,
+`locked_revision` when a recorded import is known, and `remote_revision` when
+the declared remote ref was resolved. Entries are in result order. Plain
+per-source stdout remains the default. An interrupted run writes no JSON
+stdout. Loss of stdout changes an otherwise successful or drift-only exit 0 or
+3 to 4, without outranking input, policy, remote, local-state, internal, or
+interruption exits.
 
 Apply the aggregation under "Exit codes" to those results. `check` leaves
 the library, ownership lock, review material and manifests untouched.

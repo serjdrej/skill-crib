@@ -1,5 +1,6 @@
 """Rank the live catalog using the available index and active language packs."""
 
+import os
 import threading
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -138,7 +139,7 @@ def index_inputs_match(
     document: index.IndexDocument,
     lexicons: lexicon.LexiconSet,
     *,
-    aliases_path: Path | None = None,
+    aliases_path: str | os.PathLike[str] | None = None,
 ) -> bool:
     """Check the active language packs and any recorded alias digest."""
     if _lexicon_pairs(document["lexicons"]) != _lexicon_pairs(lexicons.index_lexicons):
@@ -177,7 +178,7 @@ class SearchSession:
         state_root: Path | None = None,
         neutral_diagnostics: bool = False,
         scopes: Sequence[str] | None = None,
-        aliases_path: Path | None = None,
+        aliases_path: str | os.PathLike[str] | None = None,
     ) -> None:
         self.selections = tuple(selections)
         self.state_root = state_root

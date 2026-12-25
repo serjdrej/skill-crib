@@ -5,7 +5,7 @@ actually asked for. `serve` reads the library without writing into it, and
 `build` imports declared sources into their destinations; an agent asks for a
 skill by name or by search.
 
-Version `0.2.2` is available from PyPI. Run it with `uvx skill-crib ...`,
+Version `0.2.3` is available from PyPI. Run it with `uvx skill-crib ...`,
 install it as a tool with `uv tool install skill-crib`, or add it as a Python
 dependency with `uv add skill-crib` / `pip install skill-crib`. The tool provides
 `build` to import declared sources, `check` to look for upstream drift, `list`
@@ -104,13 +104,13 @@ skill-crib serve --library <library> [--scope <prefix>]... [--aliases <file>]
     [--instructions-note <text>] [--expose-skill-root] [--lexicon <tag-or-json-path>]
 ```
 
-`skill-crib --version` prints `skill-crib 0.2.2` and exits 0.
+`skill-crib --version` prints `skill-crib 0.2.3` and exits 0.
 
 The PyPI distribution is the default way to run the server. The direct command
 is:
 
 ```
-uvx skill-crib==0.2.2 serve --library <absolute path to the library>
+uvx skill-crib==0.2.3 serve --library <absolute path to the library>
 ```
 
 The client starts the server from a working directory of its own choosing, so
@@ -126,7 +126,7 @@ shape; `command` is one array, program first):
     "skills": {
       "type": "local",
       "command": [
-        "uvx", "skill-crib==0.2.2",
+        "uvx", "skill-crib==0.2.3",
         "serve", "--library", "<absolute path to the library>"
       ],
       "enabled": true
@@ -144,7 +144,7 @@ Desktop) take the same command split into `command` and `args`:
     "skills": {
       "command": "uvx",
       "args": [
-        "skill-crib==0.2.2",
+        "skill-crib==0.2.3",
         "serve", "--library", "<absolute path to the library>"
       ]
     }
@@ -160,7 +160,7 @@ contains spaces. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend
 [mcp_servers.skill_crib]
 command = "uvx"
 args = [
-  "skill-crib==0.2.2", "serve", "--library",
+  "skill-crib==0.2.3", "serve", "--library",
   "/absolute/path/to/skill library",
 ]
 startup_timeout_sec = 30
@@ -170,7 +170,7 @@ You can register the same server from the command line with the default startup
 timeout.
 
 ```sh
-codex mcp add skill_crib -- uvx skill-crib==0.2.2 serve --library "/absolute/path/to/skill library"
+codex mcp add skill_crib -- uvx skill-crib==0.2.3 serve --library "/absolute/path/to/skill library"
 ```
 
 On Windows, use absolute paths such as `C:/path with spaces/skill library`.
@@ -238,7 +238,7 @@ Run it with the wheel path as an absolute path:
 uvx --from "<absolute path to the built wheel>" skill-crib serve --library "<absolute path to the library>"
 ```
 
-In the client configurations above, replace the `skill-crib==0.2.2` argument
+In the client configurations above, replace the `skill-crib==0.2.3` argument
 with the three arguments `--from`, `<absolute path to the built wheel>`,
 `skill-crib`.
 
@@ -326,7 +326,7 @@ skill-crib install --client <claude-code|codex|opencode> --library <library>
     [--expose-skill-root] [--lexicon <tag-or-json-path>]... [--dry-run]
 ```
 
-Install registers one server entry with `uvx`. Use `--from skill-crib==0.2.2`
+Install registers one server entry with `uvx`. Use `--from skill-crib==0.2.3`
 to pin that published version, or `--from <path to a locally built wheel>` for
 local development. Set `--name` to a distinct value for each additional library.
 The command discovers the client's user config,

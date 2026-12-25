@@ -2139,14 +2139,16 @@ has status `not-imported`.
 
 With `--json`, stdout is exactly one compact UTF-8 JSON line ending in LF,
 while stderr is unchanged. The object contains `schema_version` 1, the
-aggregate `exit_code`, `sources`, and `errors` (the stderr lines). Each source
-entry contains `id`, `status`, and `exit_code`; it includes non-empty `detail`,
-`locked_revision` when a recorded import is known, and `remote_revision` when
-the declared remote ref was resolved. Entries are in result order. Plain
-per-source stdout remains the default. An interrupted run writes no JSON
-stdout. Loss of stdout changes an otherwise successful or drift-only exit 0 or
-3 to 4, without outranking input, policy, remote, local-state, internal, or
-interruption exits.
+aggregate `exit_code`, per-source `sources` outcomes, and `errors` (the stderr
+lines). Plain unfinished C10 journal notices are written only to plain stdout
+and are not emitted in `--json` mode. Each source entry contains `id`,
+`status`, and `exit_code`; it includes non-empty `detail`, `locked_revision`
+when an imported source is checked against its remote (`up-to-date`, `drift`,
+or imported `remote-error`), and `remote_revision` when the declared remote
+ref was resolved. Entries are in result order. Plain per-source stdout remains
+the default. An interrupted run writes no JSON stdout. Loss of stdout changes
+an otherwise successful or drift-only exit 0 or 3 to 4, without outranking
+input, policy, remote, local-state, internal, or interruption exits.
 
 Apply the aggregation under "Exit codes" to those results. `check` leaves
 the library, ownership lock, review material and manifests untouched.
@@ -2813,34 +2815,69 @@ best-effort basis. If cleanup fails or the run crashes, the work directory
 can retain a `"fetching"` or `"failed"` record for `doctor --prune`.
 Treat such a directory as incomplete and fetch again on the next attempt.
 
-### Copy policy revision `policy-v4`
+### Copy policy revision `policy-v5`
 
-The running copy policy is named `policy-v4`. A hard-blocked component in
-`source_path` is unchanged and is a policy refusal (exit 2): `.git`, `.mcp`,
-`agents`, `commands`, `external_plugins` and `hooks` are never source roots.
+The running copy policy is named `policy-v5`. `policy-v4` is never
+reinterpreted. A hard-blocked component in `source_path` is unchanged and is a
+policy refusal (exit 2): `.git`, `.mcp`, `agents`, `commands`,
+`external_plugins` and `hooks` are never source roots.
 
-Below an allowed `source_path`, `.git`, `.mcp`, `commands`, `external_plugins`
-and `hooks` directories are still omitted unconditionally with
-`"blocked directory below source_path"`. Every leading-dot component below
+The higher-priority `policy-v4` rules stay unchanged and still run before the
+suffix check. Below an allowed `source_path`, `.git`, `.mcp`, `commands`,
+`external_plugins` and `hooks` directories are still omitted unconditionally
+with `"blocked directory below source_path"`. Every leading-dot component below
 `source_path` is omitted unconditionally with
 `"leading-dot component below source_path"`; `dotted_source_path` is a rule of
 the source root, not an opt-in for those descendants. Connector file basenames
-in `_CONNECTOR_FILES` are omitted with `"connector configuration"`.
+in `_CONNECTOR_FILES` are omitted with `"connector configuration"`. Symlink
+entries (`120000`) are omitted with `"symlink entries are never imported"` and
+gitlink entries (`160000`) with `"gitlink entries are never imported"`. Paths
+outside `source_path` are omitted with `"outside source_path"` and excluded
+paths with `"excluded"`. A non-portable path is omitted with
+`"nonportable path"`.
 
-In `policy-v4`, a file below an `agents` component is a candidate only when its
-basename has the suffix `.md` or `.markdown`. It is imported only when every
-other rule also passes: no other blocked directory, no leading-dot component,
-a portable path, no path collision, and verified UTF-8 text without NUL or BOM.
-Every other file below `agents`, including a suffixless file such as `README`
-or `run`, is omitted with `"blocked directory below source_path"`.
+A file below an `agents` component is a candidate only when its basename has
+the suffix `.md` or `.markdown`. It is imported only when every other rule also
+passes: no other blocked directory, no leading-dot component, a portable path,
+no path collision, and verified UTF-8 text without NUL or BOM. Every other
+file below `agents`, including a suffixless file such as `README`, `run` or
+`VERSION`, is omitted with `"blocked directory below source_path"`. Thus
+`agents/run` with mode `100755` and a shebang, and `agents/VERSION`, stay
+omitted with that reason.
 
 The notice-name matcher `_NOTICE` additionally accepts the optional prefix
 `third-party-` or `third_party_` and the plural forms `licenses` and `notices`.
 Thus `THIRD-PARTY-NOTICES`, `THIRD-PARTY-LICENSES`, `NOTICES` and `LICENSES`
-are notice names, without a suffix or with `.md`, `.rst` or `.txt`. Other
-suffixless basenames, for example `README`, remain omitted with
-`"suffix is not allowed"`. Changing this behaviour requires a new copy-policy
-revision label, never a reinterpretation of `policy-v4`.
+are notice names, without a suffix or with `.md`, `.rst` or `.txt`.
+
+At the suffix check, `policy-v5` still admits a file whose
+`PurePosixPath(filename).suffix` is in `_COPY_SUFFIXES`, or whose suffixless
+or suffixed basename matches `_NOTICE`, where `filename` is the lowercased
+basename. In addition, `policy-v5` admits a truly suffixless regular file
+(`suffix == ""`) if and only if one of these two narrow conditions holds:
+
+1. The file is an executable POSIX script with a shebang: `mode == "100755"`
+   and `"shebang"` is in the entry's `matched` list (the blob starts with
+   `b"#!"`). Both facts are required. Mode `100755` without `"shebang"`, mode
+   `100644` with `"shebang"`, and a non-empty disallowed suffix such as
+   `tool.bin` or `tool.exe` even with `100755` and `"shebang"`, are omitted
+   with `"suffix is not allowed"`. Every accepted extensionless script appears
+   in `entries[].matched` with `executable_bit` and `shebang`, and in
+   `build --dry-run` `matched files`, for human review before `--approve`.
+2. The file is the canonical version metadata basename `version`, matched
+   case-insensitively through `filename` and kept as the separate constant
+   `_METADATA_FILES`. Names such as `versions`, `third-party-version`,
+   `README`, `Makefile` and `Dockerfile` stay omitted with
+   `"suffix is not allowed"`.
+
+After candidate selection, both of those suffixless admissions still go
+through portable path collision (`"portable path collision"`, so
+`scripts/VERSION` and `scripts/version` collide and are both omitted) and
+through verified UTF-8 text without NUL or BOM
+(`"content is not UTF-8 text without NUL or BOM"`). Other suffixless
+basenames remain omitted with `"suffix is not allowed"`. Changing this
+behaviour requires a new copy-policy revision label, never a
+reinterpretation of `policy-v5`.
 
 ### What invalidates a manifest
 

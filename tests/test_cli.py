@@ -2179,7 +2179,7 @@ def test_the_built_wheel_declares_only_pyyaml_and_serves(tmp_path):
         [str(command), "--version"], capture_output=True, cwd=tmp_path, env=clean_environment(), timeout=60
     )
     assert versioned.returncode == 0
-    assert versioned.stdout == b"skill-crib 0.2.2" + bytes([10])
+    assert versioned.stdout == b"skill-crib 0.2.3" + bytes([10])
     library = make_library(tmp_path / "library")
     listed = subprocess.run(
         [str(command), "list", "--library", str(library), "--json"],
@@ -2303,7 +2303,7 @@ def test_version_prints_exactly_and_exits_zero(monkeypatch):
     monkeypatch.setattr(sys, "stdout", stdout)
     monkeypatch.setattr(sys, "stderr", io.StringIO())
     assert cli.main(["--version"]) == 0
-    assert stdout.getvalue() == "skill-crib 0.2.2\n"
+    assert stdout.getvalue() == "skill-crib 0.2.3\n"
 
 
 def test_version_reports_lost_stdout_as_host_failure(monkeypatch):
@@ -2799,3 +2799,66 @@ def test_doctor_json_output_and_input_error_priorities(monkeypatch, index_librar
     )
     assert code == 1
     assert stdout == "" and "aliases-invalid" in stderr
+
+
+def test_doctor_json_builtin_lexicon_error_has_no_stdout(monkeypatch, index_library):
+    library, _ = index_library
+    monkeypatch.setitem(lexicon._SHIPPED, "ru", "missing.json")
+    code, stdout, stderr = call_command(monkeypatch, ["doctor", "--library", str(library), "--json"])
+    assert code == 7
+    assert stdout == ""
+    assert "internal error: BuiltinLexiconError" in stderr
+
+
+def test_doctor_json_unknown_lexicon_is_input_error(monkeypatch, index_library):
+    library, _ = index_library
+    code, stdout, stderr = call_command(
+        monkeypatch, ["doctor", "--library", str(library), "--lexicon", "zz", "--json"]
+    )
+    assert code == 1
+    payload = one_json_line(stdout)
+    assert payload == {
+        "schema_version": 1, "healthy": False, "findings": [], "input_errors": stderr.splitlines(),
+    }
+    assert payload["input_errors"]
+
+
+def test_doctor_json_unhealthy_library_stdout_loss_exits_4(monkeypatch, index_library):
+    library, _ = index_library
+    code, stdout, stderr = call_command(
+        monkeypatch, ["doctor", "--library", str(library), "--json"], stdout=failing_stdout("missing")
+    )
+    assert (code, stdout, stderr) == (4, "", "")
+
+
+def test_doctor_json_global_mode_healthy_and_unhealthy_registered_library(tmp_path, monkeypatch):
+    code, stdout, stderr = call_command(monkeypatch, ["doctor", "--json"])
+    assert (code, stderr) == (0, "")
+    assert one_json_line(stdout) == {
+        "schema_version": 1, "healthy": True, "findings": [], "input_errors": [],
+    }
+
+    library = tmp_path / "library"
+    write_skill(library, "alpha")
+    LibraryState(library).register_library()
+    code, stdout, stderr = call_command(monkeypatch, ["doctor", "--json"])
+    assert (code, stderr) == (5, "")
+    payload = one_json_line(stdout)
+    assert payload["schema_version"] == 1
+    assert payload["healthy"] is False
+    assert payload["input_errors"] == []
+    assert payload["findings"]
+
+
+@pytest.mark.parametrize("result_code", [1, 2, 5])
+def test_check_json_stdout_loss_keeps_failure_exit_codes(monkeypatch, result_code):
+    from skill_crib import importer
+
+    result = importer.CommandResult(exit_code=result_code, stderr_lines=["diagnostic"])
+    monkeypatch.setattr(importer, "run_check", lambda library, sources: result)
+    code, stdout, stderr = call_command(
+        monkeypatch,
+        ["check", "--library", "library", "--sources", "sources.json", "--json"],
+        stdout=failing_stdout("missing"),
+    )
+    assert (code, stdout, stderr) == (result_code, "", "diagnostic\n")

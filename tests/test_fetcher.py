@@ -1104,7 +1104,7 @@ def test_copy_policy_refuses_entry_that_normalizes_to_root():
 
 
 def test_copy_policy_v4_imports_markdown_below_agents_and_extended_notices():
-    assert fetcher.COPY_POLICY_REVISION == "policy-v4"
+    assert fetcher.COPY_POLICY_REVISION == "policy-v5"
     paths = [
         "src/agents/researcher.md",
         "src/agents/sub/verifier.markdown",
@@ -1156,6 +1156,64 @@ def test_copy_policy_v4_still_refuses_agents_as_source_path(source_path):
     assert refusal.value.exit_code == 2
     with pytest.raises(ValueError):
         fetcher.rules.check_source_path(source_path, dotted_source_path=False)
+
+
+def _policy_entry(path, mode="100644", matched=()):
+    return {"path": path, "mode": mode, "matched": list(matched)}
+
+
+def test_copy_policy_v5_admits_suffixless_scripts_and_version_files():
+    assert fetcher.COPY_POLICY_REVISION == "policy-v5"
+    imported = [
+        _policy_entry("scripts/impeccable", "100755", ("executable_bit", "shebang")),
+        _policy_entry("scripts/VERSION"),
+        _policy_entry("meta/version"),
+        _policy_entry("docs/Version"),
+        _policy_entry("src/agents/researcher.md"),
+        _policy_entry("src/agents/sub/verifier.markdown"),
+        _policy_entry("src/THIRD-PARTY-NOTICES"),
+        _policy_entry("src/run.sh", "100755", ("suffix", "executable_bit", "shebang")),
+    ]
+    omitted = [
+        (_policy_entry("scripts/plain", "100755", ("executable_bit",)), "suffix is not allowed"),
+        (_policy_entry("scripts/noted", "100644", ("shebang",)), "suffix is not allowed"),
+        (_policy_entry("scripts/tool.bin", "100755", ("executable_bit", "shebang")), "suffix is not allowed"),
+        (_policy_entry("scripts/tool.exe", "100755", ("executable_bit", "shebang")), "suffix is not allowed"),
+        (_policy_entry("bin/impeccable", "100755", ("executable_bit", "shebang")), "content is not UTF-8 text without NUL or BOM"),
+        (_policy_entry("bom/impeccable", "100755", ("executable_bit", "shebang")), "content is not UTF-8 text without NUL or BOM"),
+        (_policy_entry("nulbytes/VERSION"), "content is not UTF-8 text without NUL or BOM"),
+        (_policy_entry("bom/VERSION"), "content is not UTF-8 text without NUL or BOM"),
+        (_policy_entry("latin/VERSION"), "content is not UTF-8 text without NUL or BOM"),
+        (_policy_entry("agents/run", "100755", ("executable_bit", "shebang")), "blocked directory below source_path"),
+        (_policy_entry("agents/VERSION"), "blocked directory below source_path"),
+        (_policy_entry("hooks/run", "100755", ("executable_bit", "shebang")), "blocked directory below source_path"),
+        (_policy_entry("commands/VERSION"), "blocked directory below source_path"),
+        (_policy_entry(".hidden", "100755", ("executable_bit", "shebang")), "leading-dot component below source_path"),
+        (_policy_entry(".version"), "leading-dot component below source_path"),
+        (_policy_entry("VERSION", "120000"), "symlink entries are never imported"),
+        (_policy_entry("impeccable", "120000"), "symlink entries are never imported"),
+        (_policy_entry("collide/VERSION"), "portable path collision"),
+        (_policy_entry("collide/version"), "portable path collision"),
+        (_policy_entry("README"), "suffix is not allowed"),
+        (_policy_entry("Makefile"), "suffix is not allowed"),
+        (_policy_entry("Dockerfile"), "suffix is not allowed"),
+        (_policy_entry("VERSIONS"), "suffix is not allowed"),
+        (_policy_entry("THIRD-PARTY-VERSION"), "suffix is not allowed"),
+        (_policy_entry("src/agents/README"), "blocked directory below source_path"),
+        (_policy_entry("src/README"), "suffix is not allowed"),
+    ]
+    entries = [*imported, *(entry for entry, _ in omitted)]
+    text_files = {entry["path"]: True for entry in entries}
+    text_files["bin/impeccable"] = False
+    text_files["bom/impeccable"] = False
+    text_files["nulbytes/VERSION"] = False
+    text_files["bom/VERSION"] = False
+    text_files["latin/VERSION"] = False
+    selection = fetcher.select_entries(entries, text_files=text_files)
+    assert selection["imported"] == sorted(entry["path"] for entry in imported)
+    reasons = {item["path"]: item["reason"] for item in selection["omitted"]}
+    for entry, reason in omitted:
+        assert reasons[entry["path"]] == reason
 
 
 @pytest.mark.parametrize("source_path,dotted", [

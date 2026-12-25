@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from test_conflicts import linked
 
-from skill_crib import doctor, fetcher, importer, index, journal, library_lock, lockfile, manifest, rules
+from skill_crib import catalog, doctor, fetcher, importer, index, journal, library_lock, lockfile, manifest, resources, rules
 from skill_crib.importer import BuildOptions, aggregate_exit_code, run_build, run_check
 from skill_crib.state import LibraryState
 
@@ -152,7 +152,10 @@ def remote(tmp_path, monkeypatch):
             data += b"from " + previous + b"\n"
         data += b"deleteall\n"
         for path, content in sorted(files.items()):
-            data += f'M 100644 inline "{path}"\ndata {len(content)}\n'.encode() + content + b"\n"
+            mode = "100644"
+            if isinstance(content, tuple):
+                mode, content = content
+            data += f'M {mode} inline "{path}"\ndata {len(content)}\n'.encode() + content + b"\n"
         git(repo, "fast-import", "--quiet", input=data + b"\ndone\n")
         return git(repo, "rev-parse", "HEAD").decode()
 
@@ -1473,3 +1476,83 @@ def test_build_preserves_precedence_after_first_source_succeeds(work, remote, mo
     result = work.build(SKIP, code=code)
     assert result.outcomes[0].source_id == "alpha" and result.outcomes[0].exit_code == 0
     assert set(work.owned()) == {"alpha"}
+
+
+LAUNCHER = b"#!/bin/sh\nexit 0\n"
+VERSION_TEXT = b"1.2.3\n"
+
+
+def _rewrite_live_manifest(work, **changes):
+    path = manifest.manifest_path(work.state, "alpha")
+    document = json.loads(path.read_bytes())
+    document.update(changes)
+    document["manifest_id"] = rules.manifest_id(document)
+    path.write_bytes((json.dumps(document, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n").encode())
+    return document
+
+
+def test_policy_v5_imports_extensionless_launcher_and_version(work, remote):
+    remote({
+        "SKILL.md": SKILL,
+        "scripts/impeccable": ("100755", LAUNCHER),
+        "scripts/VERSION": VERSION_TEXT,
+    })
+    review = work.build(DRY)
+    report = diagnostics(review)
+    assert 'matched "scripts/impeccable" (executable_bit, shebang)' in report
+    live = work.live()
+    assert live["copy_policy_revision"] == "policy-v5"
+    assert live["selection"]["imported"] == ["SKILL.md", "scripts/VERSION", "scripts/impeccable"]
+    matched = {entry["path"]: entry["matched"] for entry in live["entries"]}
+    assert matched["scripts/impeccable"] == ["executable_bit", "shebang"]
+    work.approve()
+    work.build()
+    owned = {item["path"]: item["mode"] for item in work.owned()["alpha"]["owned_paths"]}
+    assert owned["scripts/impeccable"] == "100755"
+    assert owned["scripts/VERSION"] == "100644"
+    assert work.owned()["alpha"]["copy_policy_revision"] == "policy-v5"
+    launcher = work.library / "vendor" / "alpha" / "scripts" / "impeccable"
+    version = work.library / "vendor" / "alpha" / "scripts" / "VERSION"
+    assert launcher.read_bytes() == LAUNCHER
+    assert version.read_bytes() == VERSION_TEXT
+    if os.name == "posix":
+        assert launcher.stat().st_mode & 0o777 == 0o755
+        assert version.stat().st_mode & 0o777 == 0o644
+    skill = catalog.scan(work.library).skills["vendor/alpha"]
+    assert resources.read_resource(skill, "scripts/impeccable") == LAUNCHER.decode()
+    assert resources.read_resource(skill, "scripts/VERSION") == VERSION_TEXT.decode()
+
+
+def test_policy_v4_manifest_invalidates_on_copy_policy_revision(work, remote):
+    remote({"SKILL.md": SKILL})
+    work.build(DRY)
+    _rewrite_live_manifest(work, copy_policy_revision="policy-v4")
+    result = work.build(DRY)
+    assert "invalidated fields copy_policy_revision" in diagnostics(result)
+    assert work.live()["copy_policy_revision"] == "policy-v5"
+
+
+def test_policy_v4_manifest_invalidates_selection_when_suffixless_files_become_eligible(work, remote):
+    remote({
+        "SKILL.md": SKILL,
+        "scripts/impeccable": ("100755", LAUNCHER),
+        "scripts/VERSION": VERSION_TEXT,
+    })
+    work.build(DRY)
+    live = work.live()
+    omitted = [
+        *live["selection"]["omitted"],
+        {"path": "scripts/VERSION", "reason": "suffix is not allowed"},
+        {"path": "scripts/impeccable", "reason": "suffix is not allowed"},
+    ]
+    _rewrite_live_manifest(
+        work,
+        copy_policy_revision="policy-v4",
+        selection={
+            "imported": ["SKILL.md"],
+            "omitted": sorted(omitted, key=lambda item: item["path"]),
+        },
+    )
+    result = work.build(DRY)
+    assert "invalidated fields selection, copy_policy_revision" in diagnostics(result)
+    assert work.live()["selection"]["imported"] == ["SKILL.md", "scripts/VERSION", "scripts/impeccable"]

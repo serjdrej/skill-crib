@@ -38,7 +38,7 @@ from skill_crib.markdown import is_markdown
 from skill_crib.sources import Source, _fields, _is_current_version, _matches, _read_json_file, _REMOTE_URL, _SOURCE_ID
 from skill_crib.state import LibraryState, StateError
 
-COPY_POLICY_REVISION = "policy-v4"
+COPY_POLICY_REVISION = "policy-v5"
 MAX_FETCH_RECORD_BYTES = 4096
 
 # Entries are checked before any blobs are materialized. These budgets also
@@ -68,6 +68,7 @@ _CONNECTOR_FILES = frozenset({".mcp.json", "mcp.json", "mcp-config.json", "conne
 _NOTICE = re.compile(
     r"(?:third-party-|third_party_)?(?:licen[cs]es?|copying|notices?|authors|attribution|credits)(?:\.(?:md|rst|txt))?\Z"
 )
+_METADATA_FILES = frozenset({"version"})
 _WINDOWS_NAME = re.compile(
     r'[<>:"|?*]|[. ]\Z|^(?:aux|con|conin\$|conout\$|nul|prn|(?:com|lpt)[1-9¹²³]) *(?:\.|\Z)',
     re.IGNORECASE,
@@ -871,6 +872,18 @@ def _portable(parts: tuple[str, ...]) -> bool:
     return all(not _WINDOWS_NAME.search(part) for part in parts)
 
 
+def _allowed_copy_name(filename: str, mode: str, matched: object) -> bool:
+    suffix = PurePosixPath(filename).suffix
+    if suffix in _COPY_SUFFIXES or _NOTICE.fullmatch(filename):
+        return True
+    if suffix:
+        return False
+    if filename in _METADATA_FILES:
+        return True
+    checks = matched if isinstance(matched, (list, tuple)) else ()
+    return mode == "100755" and "shebang" in checks
+
+
 def _copy_candidates(
     entries: Iterable[Mapping[str, Any]], source_path: str, exclude: Iterable[str]
 ) -> tuple[dict[str, tuple[str, ...]], dict[str, str]]:
@@ -912,7 +925,7 @@ def _copy_candidates(
                 continue
         elif not _portable(relative):
             reason = "nonportable path"
-        elif PurePosixPath(filename).suffix not in _COPY_SUFFIXES and not _NOTICE.fullmatch(filename):
+        elif not _allowed_copy_name(filename, mode, entry.get("matched", ())):
             reason = "suffix is not allowed"
         else:
             candidates[path] = relative

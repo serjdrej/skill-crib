@@ -2823,12 +2823,13 @@ policy refusal (exit 2): `.git`, `.mcp`, `agents`, `commands`,
 `external_plugins` and `hooks` are never source roots.
 
 The higher-priority `policy-v4` rules stay unchanged and still run before the
-suffix check. Below an allowed `source_path`, `.git`, `.mcp`, `commands`,
-`external_plugins` and `hooks` directories are still omitted unconditionally
-with `"blocked directory below source_path"`. Every leading-dot component below
-`source_path` is omitted unconditionally with
+suffix check. Below an allowed `source_path`, every leading-dot component,
+including `.git` and `.mcp`, is omitted unconditionally with
 `"leading-dot component below source_path"`; `dotted_source_path` is a rule of
-the source root, not an opt-in for those descendants. Connector file basenames
+the source root, not an opt-in for those descendants. The `commands`,
+`external_plugins` and `hooks` directories, and non-Markdown files below
+`agents`, are omitted unconditionally with
+`"blocked directory below source_path"`. Connector file basenames
 in `_CONNECTOR_FILES` are omitted with `"connector configuration"`. Symlink
 entries (`120000`) are omitted with `"symlink entries are never imported"` and
 gitlink entries (`160000`) with `"gitlink entries are never imported"`. Paths
@@ -2867,8 +2868,9 @@ basename. In addition, `policy-v5` admits a truly suffixless regular file
 2. The file is the canonical version metadata basename `version`, matched
    case-insensitively through `filename` and kept as the separate constant
    `_METADATA_FILES`. Names such as `versions`, `third-party-version`,
-   `README`, `Makefile` and `Dockerfile` stay omitted with
-   `"suffix is not allowed"`.
+   `README`, `Makefile` and `Dockerfile` are not admitted as metadata files.
+   They stay omitted with `"suffix is not allowed"` unless they independently
+   qualify under rule 1 as an executable `100755` script with a shebang.
 
 After candidate selection, both of those suffixless admissions still go
 through portable path collision (`"portable path collision"`, so

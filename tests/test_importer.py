@@ -1556,3 +1556,95 @@ def test_policy_v4_manifest_invalidates_selection_when_suffixless_files_become_e
     result = work.build(DRY)
     assert "invalidated fields selection, copy_policy_revision" in diagnostics(result)
     assert work.live()["selection"]["imported"] == ["SKILL.md", "scripts/VERSION", "scripts/impeccable"]
+
+
+NO_SHEBANG = b"echo no shebang\n"
+
+
+def _entry_map(document):
+    return {entry["path"]: entry for entry in document["entries"]}
+
+
+def test_forged_shebang_matched_invalidates_entries_and_refuses_reuse(work, remote):
+    remote({"SKILL.md": SKILL, "scripts/run": ("100755", NO_SHEBANG)})
+    work.build(DRY)
+    live = work.live()
+    reasons = {item["path"]: item["reason"] for item in live["selection"]["omitted"]}
+    assert reasons["scripts/run"] == "suffix is not allowed"
+    entries = []
+    for entry in live["entries"]:
+        entries.append({**entry, "matched": ["executable_bit", "shebang"]} if entry["path"] == "scripts/run" else entry)
+    omitted = [item for item in live["selection"]["omitted"] if item["path"] != "scripts/run"]
+    _rewrite_live_manifest(
+        work,
+        entries=entries,
+        selection={
+            "imported": sorted([*live["selection"]["imported"], "scripts/run"]),
+            "omitted": omitted,
+        },
+    )
+    forged = work.live()
+    assert "entries" in manifest.invalidation_fields(work.state, forged, ALPHA)
+    refused_approve = work.approve(code=2)
+    assert "entries" in diagnostics(refused_approve)
+    refused_build = work.build(SKIP, code=2)
+    assert "entries" in diagnostics(refused_build)
+    assert not (work.library / "vendor" / "alpha" / "scripts" / "run").exists()
+    assert work.tree() == {}
+    result = work.build(DRY)
+    report = diagnostics(result)
+    assert "invalidated fields" in report and "entries" in report
+    live = work.live()
+    reasons = {item["path"]: item["reason"] for item in live["selection"]["omitted"]}
+    assert reasons["scripts/run"] == "suffix is not allowed"
+    assert "scripts/run" not in live["selection"]["imported"]
+    assert _entry_map(live)["scripts/run"]["matched"] == ["executable_bit"]
+
+
+@pytest.mark.parametrize("forged_matched", [
+    pytest.param(["shebang"], id="missing-executable-bit"),
+    pytest.param(["executable_bit", "shebang"], id="forged-on-100644"),
+])
+def test_inconsistent_executable_bit_invalidates_entries(work, remote, forged_matched):
+    remote({
+        "SKILL.md": SKILL,
+        "scripts/impeccable": ("100755", LAUNCHER),
+        "notes": b"plain\n",
+    })
+    work.build(DRY)
+    live = work.live()
+    target = "scripts/impeccable" if forged_matched == ["shebang"] else "notes"
+    entries = [
+        {**entry, "matched": forged_matched} if entry["path"] == target else entry
+        for entry in live["entries"]
+    ]
+    _rewrite_live_manifest(work, entries=entries)
+    assert "entries" in manifest.invalidation_fields(work.state, work.live(), ALPHA)
+
+
+def test_missing_shebang_claim_invalidates_entries(work, remote):
+    remote({"SKILL.md": SKILL, "scripts/impeccable": ("100755", LAUNCHER)})
+    work.build(DRY)
+    live = work.live()
+    entries = [
+        {**entry, "matched": ["executable_bit"]} if entry["path"] == "scripts/impeccable" else entry
+        for entry in live["entries"]
+    ]
+    _rewrite_live_manifest(work, entries=entries)
+    assert "entries" in manifest.invalidation_fields(work.state, work.live(), ALPHA)
+
+
+def test_allow_applied_accepts_cleaned_policy_v5_review(work, remote):
+    remote({
+        "SKILL.md": SKILL,
+        "scripts/impeccable": ("100755", LAUNCHER),
+        "scripts/VERSION": VERSION_TEXT,
+    })
+    work.build(DRY)
+    work.approve()
+    work.build()
+    assert not work.review().exists()
+    assert manifest.invalidation_fields(work.state, work.live(), ALPHA, allow_applied=True) == []
+    work.build()
+    assert (work.library / "vendor" / "alpha" / "scripts" / "impeccable").read_bytes() == LAUNCHER
+    assert (work.library / "vendor" / "alpha" / "scripts" / "VERSION").read_bytes() == VERSION_TEXT

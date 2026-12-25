@@ -13,7 +13,7 @@ import pytest
 
 from library_builder import can_make_junctions, can_make_symlinks, make_junction, make_symlink
 
-from skill_crib import catalog, cli, doctor, index, journal, lexicon, rules, state
+from skill_crib import catalog, cli, doctor, fetcher, index, journal, lexicon, rules, state
 from skill_crib.library_lock import LibraryLock, LibraryLockHeld, acquire_library_lock, outer_lock_path
 from test_catalog import fake_library
 from test_cli import Watching, snapshot, writing_opens
@@ -242,10 +242,14 @@ def live_review(paths, *, source=None, gitlinks_only=False):
     directory = review_dir(paths, f"{source}@{revision}", source=source, revision=revision, status="complete")
     (directory / "blobs").mkdir()
     for entry in document["entries"]:
+        matched = list(fetcher._metadata_matches(entry["path"], entry["mode"]))
         if "sha256" in entry:
             data = entry["path"].encode()
             entry.update(size=len(data), sha256=file_state(data)["sha256"])
             write_file(directory / "blobs" / entry["sha256"], data)
+            if data.startswith(b"#!"):
+                matched.append("shebang")
+        entry["matched"] = matched
     document["manifest_id"] = rules.manifest_id(document)
     write_file(manifest, json.dumps(document).encode())
     return directory

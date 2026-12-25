@@ -1015,13 +1015,20 @@ class _ReviewInspection:
 def _inspect_review_material(
     state: LibraryState, directory: Path, entries: Iterable[Mapping[str, Any]]
 ) -> _ReviewInspection:
-    checked: dict[str, tuple[int, bool] | None] = {}
+    checked: dict[str, tuple[int, bool, bool] | None] = {}
     missing = set()
     text_files = {}
     changed = False
     for entry in entries:
+        matched = entry.get("matched")
+        expected_meta = set(_metadata_matches(entry["path"], entry["mode"]))
+        matched_ok = isinstance(matched, (list, tuple))
         if entry["mode"] == "160000":
+            if not matched_ok or set(matched) != expected_meta:
+                changed = True
             continue
+        if not matched_ok or (set(matched) - {"shebang"}) != expected_meta:
+            changed = True
         digest = entry["sha256"]
         if digest not in checked:
             checked[digest] = None
@@ -1033,10 +1040,12 @@ def _inspect_review_material(
                 pass
             else:
                 if hashlib.sha256(data).hexdigest() == digest:
-                    checked[digest] = len(data), _is_copyable_text(data)
+                    checked[digest] = len(data), _is_copyable_text(data), data.startswith(b"#!")
         if digest in missing:
             continue
-        if (details := checked[digest]) is None or details[0] != entry["size"]:
+        details = checked[digest]
+        claimed = set(matched) if matched_ok else set()
+        if details is None or details[0] != entry["size"] or (("shebang" in claimed) != details[2]):
             changed = True
         else:
             text_files[entry["path"]] = details[1]
